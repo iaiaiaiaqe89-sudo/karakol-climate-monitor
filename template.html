@@ -1,0 +1,512 @@
+<meta charset="utf-8">
+<title>Монитор погоды Каракола</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@500;700&display=swap">
+<style>
+/* Layout: одна колонка ~ 980px; сводка -> график -> таблица -> рекорды -> методика. Цвета линий как на pogodaiklimat: мин синий, средняя зелёная, макс красный. */
+:root {
+  --bg: #f3f6f7;
+  --surface: #ffffff;
+  --ink: #17242b;
+  --muted: #5b6b73;
+  --line: #d6e0e4;
+  --grid: #e4ebee;
+  --accent: #1f6f8b;
+  --hot: #d2452f;
+  --cold: #2f62c9;
+  --mid: #2b8a3e;
+  --est: #8a6d1f;
+  --font-display: "Unbounded", "Golos Text", system-ui, sans-serif;
+  --font-body: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171b; --surface: #16222a; --ink: #e3ecef; --muted: #93a6ae; --line: #2a3a43; --grid: #1f2e36;
+    --accent: #5fb4d3; --hot: #ff7a63; --cold: #6f9cff; --mid: #5cc46f; --est: #d9b45a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171b; --surface: #16222a; --ink: #e3ecef; --muted: #93a6ae; --line: #2a3a43; --grid: #1f2e36;
+  --accent: #5fb4d3; --hot: #ff7a63; --cold: #6f9cff; --mid: #5cc46f; --est: #d9b45a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1000px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.45rem, 3.6vw, 2.1rem); line-height: 1.15; }
+h2 { font-size: 1.05rem; }
+p { margin: 0; }
+.eyebrow { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+header { display: grid; gap: 10px; }
+.months { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.months a { text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 5px 12px; border-radius: 999px; font-size: 0.86rem; }
+.months a:hover { border-color: var(--accent); }
+.months a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.months a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.updated { font-size: 0.82rem; color: var(--muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.tile .lab { font-size: 0.78rem; color: var(--muted); }
+.tile .big { font-family: var(--font-display); font-size: 1.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .sub { font-size: 0.82rem; color: var(--muted); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill.hot { background: color-mix(in srgb, var(--hot) 16%, transparent); color: var(--hot); }
+.pill.cold { background: color-mix(in srgb, var(--cold) 16%, transparent); color: var(--cold); }
+.pill.zero { background: var(--grid); color: var(--muted); }
+.lead { font-size: 0.95rem; max-width: 70ch; }
+
+section { display: grid; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
+.chart-box { position: relative; }
+.chart-box svg { display: block; width: 100%; height: auto; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 18px; height: 0; border-top: 3px solid; display: inline-block; }
+.sw.thin { border-top-width: 1px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 0.78rem; padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -110%); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.axis text { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
+
+.tscroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-weight: 600; font-size: 0.78rem; color: var(--muted); vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+td.tmin { color: var(--cold); }
+td.tmax { color: var(--hot); }
+td.tavg { font-weight: 600; }
+td.est { font-style: italic; color: var(--est); }
+td.na { color: var(--muted); }
+td.dev span { display: inline-block; min-width: 3.4em; padding: 1px 6px; border-radius: 5px; }
+tr.wknd td:first-child { color: var(--muted); }
+.rec { font-size: 0.68rem; font-weight: 600; padding: 0 5px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; font-style: normal; }
+.rec.hi { background: var(--hot); color: var(--surface); }
+.rec.lo { background: var(--cold); color: var(--surface); }
+tfoot td { font-weight: 600; border-bottom: none; border-top: 2px solid var(--line); }
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.reclist { display: grid; gap: 0; }
+.reclist div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
+.reclist div:last-child { border-bottom: none; }
+.reclist b { font-variant-numeric: tabular-nums; }
+details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+details[open] summary { margin-bottom: 10px; }
+.notes { display: grid; gap: 10px; font-size: 0.88rem; color: var(--muted); max-width: 80ch; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes a, .lead a { color: var(--accent); }
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .tile .big { font-size: 1.35rem; }
+}
+@media (prefers-reduced-motion: no-preference) { .months a { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Климатический монитор · Каракол, Иссык-Кульская область</div>
+    <h1 id="title">Погода в Караколе</h1>
+    <p class="updated" id="updated"></p>
+    <nav class="months" id="months" aria-label="Месяцы"></nav>
+  </header>
+
+  <section aria-label="Итоги месяца">
+    <div class="tiles" id="tiles"></div>
+    <p class="lead" id="lead"></p>
+  </section>
+
+  <section>
+    <h2 id="chartTitle">График хода температуры</h2>
+    <div class="card">
+      <div class="chart-box" id="chartBox"></div>
+      <div class="legend" style="margin-top:10px">
+        <span><i class="sw" style="border-color:var(--hot)"></i>максимум</span>
+        <span><i class="sw" style="border-color:var(--mid)"></i>средняя</span>
+        <span><i class="sw" style="border-color:var(--cold)"></i>минимум</span>
+        <span><i class="sw thin" style="border-color:var(--muted)"></i>нормы 1991–2020</span>
+        <span><i class="dot" style="background:var(--hot)"></i><i class="dot" style="background:var(--cold)"></i>наблюдённые экстремумы дня (неполный ряд)</span>
+        <span><i class="dot" style="background:var(--accent);border-radius:2px"></i>осадки, мм</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Температура и осадки по суткам</h2>
+    <div class="card tscroll"><table id="days"></table></div>
+    <p class="muted" style="font-size:.82rem">Курсивом отмечены значения, восстановленные по неполным срокам наблюдений. Прочерк — данных нет.</p>
+  </section>
+
+  <section>
+    <h2 id="histTitle">Все ноябри с 1879 года</h2>
+    <div class="card">
+      <div class="chart-box" id="histBox"></div>
+      <div class="legend" style="margin-top:10px">
+        <span><i class="dot" style="background:var(--ink)"></i>наблюдения станции</span>
+        <span><i class="dot" style="border:1.5px solid var(--muted)"></i>оценка по соседним станциям (1998–2025)</span>
+        <span><i class="dot" style="background:var(--accent)"></i>монитор (с 2026)</span>
+        <span><i class="sw thin" style="border-color:var(--mid)"></i>норма 1991–2020</span>
+        <span><i class="sw thin" style="border-color:var(--muted);border-top-style:dashed"></i>норма 1961–1990</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="grid2">
+      <div class="card">
+        <h2 style="margin-bottom:8px" id="mrecTitle">Месячные рекорды</h2>
+        <div class="reclist" id="mrec"></div>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:8px">Нормы месяца</h2>
+        <div class="reclist" id="mnorm"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <details class="card" id="drecBox">
+      <summary>Наблюдённые экстремумы по дням</summary>
+      <div class="tscroll"><table id="drec"></table></div>
+    </details>
+  </section>
+
+  <section class="notes" id="notes"></section>
+</div>
+
+<script>const DATA=/*__DATA__*/null;</script>
+<script>
+(function () {
+  "use strict";
+  const MN = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
+  const MG = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+  const MP = ["январе","феврале","марте","апреле","мае","июне","июле","августе","сентябре","октябре","ноябре","декабре"];
+  const MPL = ["январи","феврали","марты","апрели","маи","июни","июли","августы","сентябри","октябри","ноябри","декабри"];
+  const MGP = ["январей","февралей","мартов","апрелей","маев","июней","июлей","августов","сентябрей","октябрей","ноябрей","декабрей"];
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const $ = id => document.getElementById(id);
+  const fmt = (v, d = 1) => v == null ? "—" : (Math.round(v * 10 ** d) / 10 ** d).toFixed(d).replace("-", "−");
+  const sgn = (v, d = 1) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, d);
+  const el = (tag, attrs, text) => { const e = document.createElement(tag); if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  const NS = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const key = M => M.y + "-" + String(M.m).padStart(2, "0");
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const pillClass = v => v == null || Math.abs(v) < 0.05 ? "zero" : v > 0 ? "hot" : "cold";
+  const dayList = arr => arr.join(" и ");
+
+  function devBg(v) {
+    if (v == null) return "";
+    const a = Math.min(Math.abs(v) / 8, 1) * 55 + 6;
+    return "color-mix(in srgb, var(" + (v > 0 ? "--hot" : "--cold") + ") " + a.toFixed(0) + "%, transparent)";
+  }
+
+  if (!DATA || !DATA.months || !DATA.months.length) { $("lead").textContent = "Данные пока не загружены."; return; }
+  const months = DATA.months;
+
+  function defaultMonth() {
+    const last = months[months.length - 1];
+    if (months.length > 1 && last.days.filter(d => d.tavg != null).length < 3) return months[months.length - 2];
+    return last;
+  }
+
+  function current() {
+    const h = location.hash.replace("#", "");
+    return months.find(M => key(M) === h) || defaultMonth();
+  }
+
+  function render() {
+    const M = current();
+    const m = M.m - 1;
+    document.title = "Монитор погоды Каракола";
+    $("title").textContent = "Погода в Караколе — " + MN[m] + " " + M.y;
+    $("updated").textContent = "Обновлено " + DATA.generated.replace(/(\d+)-(\d+)-(\d+)/, "$3.$2.$1") + " (Бишкек). Последние сутки с данными: " + DATA.last_day.split("-").reverse().join(".") + ".";
+
+    const nav = $("months"); nav.replaceChildren();
+    months.forEach(X => {
+      const a = el("a", { href: "#" + key(X) }, cap(MN[X.m - 1]) + " " + X.y);
+      if (X === M) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    });
+
+    renderTiles(M); renderChart(M); renderTable(M); renderHist(M); renderRecords(M); renderDaily(M); renderNotes(M);
+  }
+
+  function tile(label, big, sub, pill) {
+    const t = el("div", { class: "tile" });
+    t.append(el("div", { class: "lab" }, label));
+    const b = el("div", { class: "big" }, big); t.append(b);
+    const s = el("div", { class: "sub" });
+    if (pill) { const p = el("span", { class: "pill " + pill[1] }, pill[0]); s.append(p, document.createTextNode(" ")); }
+    if (sub) s.append(document.createTextNode(sub));
+    t.append(s);
+    return t;
+  }
+
+  function renderTiles(M) {
+    const m = M.m - 1, N = M.norm;
+    const box = $("tiles"); box.replaceChildren();
+    const nd = M.days.length;
+    box.append(tile("Средняя температура", M.tavg == null ? "—" : fmt(M.tavg) + "°",
+      "норма " + fmt(M.norm_part) + "°", [sgn(M.dev) + "°", pillClass(M.dev)]));
+    const pct = M.prec != null ? Math.round(M.prec / N.r6190 * 100) : null;
+    box.append(tile("Осадки", M.prec == null ? "—" : fmt(M.prec, 0) + " мм",
+      "норма " + N.r6190 + " мм за месяц", pct == null ? null : [pct + "%", pct >= 100 ? "cold" : "zero"]));
+    box.append(tile("Самый тёплый день", M.high ? fmt(M.high.v) + "°" : "—", M.high ? dayList(M.high.d) + " " + MG[m] : ""));
+    box.append(tile("Самый холодный день", M.low ? fmt(M.low.v) + "°" : "—", M.low ? dayList(M.low.d) + " " + MG[m] : ""));
+
+    const lead = $("lead"); lead.replaceChildren();
+    const parts = [];
+    const total = new Date(M.y, M.m, 0).getDate();
+    const partial = !M.complete ? " (за " + nd + " " + plural(nd, "день", "дня", "дней") + " из " + total + ")" : "";
+    if (M.tavg != null) {
+      parts.push("Норма среднемесячной температуры " + MG[m] + ": " + fmt(N.t9120) + "°. Фактическая температура месяца" + partial + ": " + fmt(M.tavg) + "°, отклонение от нормы " + sgn(M.dev) + "°.");
+    }
+    if (M.prec != null) parts.push("Выпало осадков " + fmt(M.prec, 0) + " мм — " + pct + "% месячной нормы (" + N.r6190 + " мм).");
+    if (M.rank && M.tavg != null) {
+      const r = M.rank.warmer_obs + 1, rc = M.rank.n_obs - M.rank.warmer_obs + 1;
+      const word = M.complete ? "" : "пока ";
+      if (M.dev >= 0) parts.push("Среди " + (M.rank.n_obs + 1) + " " + MGP[m] + " с наблюдениями на станции это " + word + r + "-й по теплу" + (r === 1 ? " — рекорд" : "") + "; с учётом оценок за 1998–2025 гг. — " + (M.rank.warmer_all + 1) + "-й из " + (M.rank.n_all + 1) + ".");
+      else parts.push("Среди " + (M.rank.n_obs + 1) + " " + MGP[m] + " с наблюдениями на станции это " + word + rc + "-й по холоду.");
+    }
+    lead.textContent = parts.join(" ");
+  }
+
+  function plural(n, a, b, c) { const n10 = n % 10, n100 = n % 100; if (n10 === 1 && n100 !== 11) return a; if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return b; return c; }
+
+  // ---------- главный график ----------
+  function renderChart(M) {
+    const m = M.m - 1;
+    $("chartTitle").textContent = "График хода температуры воздуха, " + MN[m] + " " + M.y;
+    const box = $("chartBox"); box.replaceChildren();
+    const total = new Date(M.y, M.m, 0).getDate();
+    const W = 760, H = 380, PH = 70, L = 40, R = 12, T = 12, gap = 26;
+    const plotH = H - T - gap - PH - 22;
+    const vals = [];
+    M.days.forEach(d => { ["tmin","tavg","tmax"].forEach(k => { if (d[k] != null) vals.push(d[k]); }); });
+    M.drec.forEach(r => { if (r.hi) vals.push(r.hi[0]); if (r.lo) vals.push(r.lo[0]); });
+    ["tmin","tmax"].forEach(k => M.dnorm[k].forEach(v => vals.push(v)));
+    let lo = Math.floor((Math.min(...vals) - 1) / 5) * 5, hi = Math.ceil((Math.max(...vals) + 1) / 5) * 5;
+    const x = d => L + (d - 1) * (W - L - R) / (total - 1);
+    const y = v => T + (hi - v) * plotH / (hi - lo);
+    const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Ход температуры по дням" });
+    const ax = sv("g", { class: "axis" });
+    for (let v = lo; v <= hi; v += 5) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? css("--muted") : css("--grid"), "stroke-width": v === 0 ? 1 : 1 }));
+      const t = sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }); t.textContent = (v > 0 ? "+" : "") + String(v).replace("-", "−"); ax.append(t);
+    }
+    // осадки
+    const pTop = T + plotH + gap, pBase = pTop + PH;
+    const pmax = Math.max(5, ...M.days.map(d => d.prec || 0));
+    const pStep = pmax > 20 ? 10 : 5;
+    const pHi = Math.ceil(pmax / pStep) * pStep;
+    const py = v => pBase - v * PH / pHi;
+    for (let v = 0; v <= pHi; v += pStep) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: py(v), y2: py(v), stroke: css("--grid") }));
+      const t = sv("text", { x: L - 6, y: py(v) + 4, "text-anchor": "end" }); t.textContent = v; ax.append(t);
+    }
+    for (let d = 1; d <= total; d++) {
+      if (d === 1 || d % 5 === 0 || d === total) {
+        const t = sv("text", { x: x(d), y: pBase + 16, "text-anchor": "middle" }); t.textContent = d; ax.append(t);
+      }
+    }
+    const tl = sv("text", { x: L, y: pTop - 6 }); tl.textContent = "осадки, мм"; ax.append(tl);
+    svg.append(ax);
+    const bw = Math.max(4, (W - L - R) / total * 0.55);
+    M.days.forEach(d => { if (d.prec) svg.append(sv("rect", { x: x(d.d) - bw / 2, y: py(d.prec), width: bw, height: pBase - py(d.prec), fill: css("--accent"), rx: 1.5 })); });
+
+    const path = (pts, color, w, dash) => {
+      let dstr = "", pen = false;
+      pts.forEach(p => { if (p == null) { pen = false; return; } dstr += (pen ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); pen = true; });
+      const a = { d: dstr, fill: "none", stroke: color, "stroke-width": w, "stroke-linejoin": "round", "stroke-linecap": "round" };
+      if (dash) a["stroke-dasharray"] = dash;
+      svg.append(sv("path", a));
+    };
+    const ncol = { tmin: css("--cold"), tavg: css("--mid"), tmax: css("--hot") };
+    ["tmin","tavg","tmax"].forEach(k => path(M.dnorm[k].map((v, i) => [x(i + 1), y(v)]), ncol[k], 1, null));
+    M.drec.forEach((r, i) => {
+      if (r.hi) svg.append(sv("circle", { cx: x(i + 1), cy: y(r.hi[0]), r: 3, fill: css("--hot") }));
+      if (r.lo) svg.append(sv("circle", { cx: x(i + 1), cy: y(r.lo[0]), r: 3, fill: css("--cold") }));
+    });
+    ["tmin","tavg","tmax"].forEach(k => {
+      const pts = []; let prev = 0;
+      M.days.forEach(d => { if (d.d !== prev + 1) pts.push(null); prev = d.d; pts.push(d[k] == null ? null : [x(d.d), y(d[k])]); });
+      path(pts, ncol[k], 2.4, null);
+      M.days.forEach(d => { if (d[k] != null && d.est[k]) svg.append(sv("circle", { cx: x(d.d), cy: y(d[k]), r: 2.6, fill: css("--surface"), stroke: ncol[k], "stroke-width": 1.5 })); });
+    });
+    const guide = sv("line", { y1: T, y2: pBase, stroke: css("--muted"), "stroke-dasharray": "3 3", visibility: "hidden" });
+    svg.append(guide);
+    const hit = sv("rect", { x: L - 8, y: 0, width: W - L - R + 16, height: H, fill: "transparent" });
+    svg.append(hit);
+    box.append(svg);
+    const tip = el("div", { class: "tip", hidden: "" }); box.append(tip);
+    const move = ev => {
+      const r = svg.getBoundingClientRect();
+      const px = (ev.clientX - r.left) * W / r.width;
+      const d = Math.max(1, Math.min(total, Math.round((px - L) / ((W - L - R) / (total - 1)) + 1)));
+      const D = M.days.find(z => z.d === d); const rec = M.drec[d - 1];
+      guide.setAttribute("x1", x(d)); guide.setAttribute("x2", x(d)); guide.setAttribute("visibility", "visible");
+      tip.replaceChildren();
+      const line = s => { tip.append(document.createTextNode(s)); tip.append(el("br")); };
+      line(d + " " + MG[M.m - 1]);
+      if (D) { line("макс " + fmt(D.tmax) + "°, ср " + fmt(D.tavg) + "°, мин " + fmt(D.tmin) + "°"); line("отклонение " + sgn(D.dev) + "°, осадки " + (D.prec == null ? "—" : fmt(D.prec) + " мм")); }
+      else line("нет данных");
+      line("норма: " + fmt(M.dnorm.tmax[d - 1]) + " / " + fmt(M.dnorm.tavg[d - 1]) + " / " + fmt(M.dnorm.tmin[d - 1]) + "°");
+      if (rec.hi || rec.lo) tip.append(document.createTextNode("рекорды: " + (rec.hi ? fmt(rec.hi[0]) + "° (" + rec.hi[1] + ")" : "—") + " / " + (rec.lo ? fmt(rec.lo[0]) + "° (" + rec.lo[1] + ")" : "—")));
+      tip.hidden = false;
+      const bx = box.getBoundingClientRect();
+      const left = Math.max(110, Math.min(bx.width - 110, x(d) * r.width / W));
+      tip.style.left = left + "px"; tip.style.top = ((y(D && D.tmax != null ? D.tmax : M.dnorm.tmax[d - 1])) * r.height / H) + "px";
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; guide.setAttribute("visibility", "hidden"); });
+  }
+
+  // ---------- таблица по суткам ----------
+  function renderTable(M) {
+    const tb = $("days"); tb.replaceChildren();
+    const hasSnow = M.days.some(d => d.snow != null);
+    const thead = el("thead"); const hr = el("tr");
+    ["Дата", "Минимум, °C", "Средняя, °C", "Максимум, °C", "Отклонение от нормы", "Осадки, мм"].concat(hasSnow ? ["Снег, см"] : []).forEach(h => hr.append(el("th", null, h)));
+    thead.append(hr); tb.append(thead);
+    const body = el("tbody");
+    const total = new Date(M.y, M.m, 0).getDate();
+    for (let i = 1; i <= total; i++) {
+      const D = M.days.find(z => z.d === i);
+      if (!D) continue;
+      const tr = el("tr");
+      const wd = new Date(M.y, M.m - 1, i).getDay();
+      if (wd === 0 || wd === 6) tr.className = "wknd";
+      tr.append(el("td", null, i + " " + MG[M.m - 1].slice(0, 3) + "."));
+      const cell = (k) => {
+        const td = el("td", { class: k + (D[k] == null ? " na" : D.est[k] ? " est" : "") }, fmt(D[k]));
+        return td;
+      };
+      tr.append(cell("tmin"), cell("tavg"), cell("tmax"));
+      const dv = el("td", { class: "dev" }); const sp = el("span", null, sgn(D.dev)); if (D.dev != null) sp.style.background = devBg(D.dev); dv.append(sp); tr.append(dv);
+      tr.append(el("td", { class: D.prec == null ? "na" : D.est.prec ? "est" : "" }, D.prec == null ? "—" : fmt(D.prec)));
+      if (hasSnow) tr.append(el("td", { class: D.snow == null ? "na" : "" }, D.snow == null ? "" : String(D.snow)));
+      body.append(tr);
+    }
+    tb.append(body);
+    const tf = el("tfoot"); const fr = el("tr");
+    const mins = M.days.filter(d => d.tmin != null), maxs = M.days.filter(d => d.tmax != null);
+    const avg = (a, k) => a.length ? a.reduce((s, d) => s + d[k], 0) / a.length : null;
+    fr.append(el("td", null, "Месяц"), el("td", { class: "tmin" }, fmt(avg(mins, "tmin"))), el("td", { class: "tavg" }, fmt(M.tavg)), el("td", { class: "tmax" }, fmt(avg(maxs, "tmax"))));
+    const dv = el("td", { class: "dev" }); const sp = el("span", null, sgn(M.dev)); sp.style.background = devBg(M.dev); dv.append(sp); fr.append(dv);
+    fr.append(el("td", null, M.prec == null ? "—" : fmt(M.prec)));
+    if (hasSnow) fr.append(el("td"));
+    tf.append(fr); tb.append(tf);
+  }
+
+  // ---------- история месяца ----------
+  function renderHist(M) {
+    const m = M.m - 1;
+    const S = M.series;
+    $("histTitle").textContent = "Средняя температура: все " + MPL[m] + " с " + S[0][0] + " года";
+    const box = $("histBox"); box.replaceChildren();
+    const W = 760, H = 260, L = 40, R = 12, T = 12, B = 26;
+    const y0 = S[0][0], y1 = Math.max(S[S.length - 1][0], M.y);
+    const vs = S.map(s => s[1]).concat([M.norm.t9120, M.norm.t6190]);
+    const lo = Math.floor(Math.min(...vs) - 0.5), hi = Math.ceil(Math.max(...vs) + 0.5);
+    const step = hi - lo > 10 ? 2 : 1;
+    const x = yr => L + (yr - y0) * (W - L - R) / (y1 - y0);
+    const y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+    const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Средняя температура месяца по годам" });
+    const ax = sv("g", { class: "axis" });
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css("--grid") }));
+      const t = sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }); t.textContent = (v > 0 ? "+" : "") + String(v).replace("-", "−"); ax.append(t);
+    }
+    for (let yr = Math.ceil(y0 / 20) * 20; yr <= y1; yr += 20) { const t = sv("text", { x: x(yr), y: H - 6, "text-anchor": "middle" }); t.textContent = yr; ax.append(t); }
+    svg.append(ax);
+    svg.append(sv("line", { x1: x(1961), x2: x(1990), y1: y(M.norm.t6190), y2: y(M.norm.t6190), stroke: css("--muted"), "stroke-dasharray": "4 3", "stroke-width": 1.5 }));
+    svg.append(sv("line", { x1: L, x2: W - R, y1: y(M.norm.t9120), y2: y(M.norm.t9120), stroke: css("--mid"), "stroke-width": 1.2 }));
+    S.forEach(s => {
+      const [yr, v, src] = s;
+      let a;
+      if (src === "obs") a = { r: 2.6, fill: css("--ink") };
+      else if (src === "est") a = { r: 2.6, fill: css("--surface"), stroke: css("--muted"), "stroke-width": 1.2 };
+      else a = { r: 5, fill: css("--accent"), stroke: css("--surface"), "stroke-width": 1.5 };
+      const c = sv("circle", Object.assign({ cx: x(yr), cy: y(v) }, a));
+      const t = sv("title", {}); t.textContent = yr + ": " + fmt(v) + "°" + (src === "est" ? " (оценка)" : src === "part" ? " (месяц не завершён)" : "");
+      c.append(t); svg.append(c);
+    });
+    const cur = S.find(s => s[0] === M.y);
+    if (cur) { const t = sv("text", { x: x(cur[0]) - 8, y: y(cur[1]) + 4, "text-anchor": "end", fill: css("--accent"), "font-size": 12, "font-weight": 600 }); t.textContent = M.y + ": " + fmt(cur[1]) + "°"; svg.append(t); }
+    box.append(svg);
+  }
+
+  // ---------- рекорды и нормы ----------
+  function row(parent, label, value) { const d = el("div"); d.append(el("span", null, label)); d.append(el("b", null, value)); parent.append(d); }
+
+  function renderRecords(M) {
+    const m = M.m - 1, R = M.rec, N = M.norm;
+    $("mrecTitle").textContent = "Рекорды " + MG[m];
+    const box = $("mrec"); box.replaceChildren();
+    if (R.warm) row(box, "Самый тёплый " + MN[m], fmt(R.warm[1]) + "° (" + R.warm[0] + ")");
+    if (R.cold) row(box, "Самый холодный " + MN[m], fmt(R.cold[1]) + "° (" + R.cold[0] + ")");
+    if (R.wet) row(box, "Самый влажный " + MN[m], R.wet[1] + " мм (" + R.wet[0] + ")");
+    if (R.dry) row(box, "Самый сухой " + MN[m], R.dry[1] + " мм (" + R.dry[0] + ")");
+    if (R.rmax) row(box, "Наибольшие осадки за сутки", R.rmax[1] + " мм (" + R.rmax[0] + ")");
+    const A = M.absx;
+    if (A && A.hi) row(box, "Абсолютный максимум*", fmt(A.hi[0]) + "° (" + A.hi[1].split("-").reverse().join(".") + ")");
+    if (A && A.lo) row(box, "Абсолютный минимум*", fmt(A.lo[0]) + "° (" + A.lo[1].split("-").reverse().join(".") + ")");
+    if (R.warm_est) row(box, "Самый тёплый в 1998–2025, оценка", "≈ " + fmt(R.warm_est[1]) + "° (" + R.warm_est[0] + ")");
+    const p = el("p", { class: "muted", style: "font-size:.8rem;margin-top:8px" },
+      "Средняя температура: наблюдения станции " + R.t_years[0] + "–1997 и монитор (" + R.t_years[2] + " лет); осадки: " + R.r_years[0] + "–1991 и монитор (" + R.r_years[2] + " лет). * Абсолютные экстремумы — только по имеющимся суточным данным (" + (M.absx ? M.absx.years : 0) + " лет из 1973–1997 и монитор), настоящие рекорды станции могут быть резче. В 1998–2025 гг. станция данных не публиковала.");
+    box.append(p);
+
+    const nb = $("mnorm"); nb.replaceChildren();
+    row(nb, "Средняя температура 1991–2020", fmt(N.t9120) + "°");
+    row(nb, "Средний максимум 1991–2020", fmt(N.tmax9120) + "°");
+    row(nb, "Средний минимум 1991–2020", fmt(N.tmin9120) + "°");
+    row(nb, "Средняя температура 1961–1990", fmt(N.t6190) + "°");
+    row(nb, "Осадки 1961–1990", N.r6190 + " мм");
+    nb.append(el("p", { class: "muted", style: "font-size:.8rem;margin-top:8px" },
+      "Норма 1991–2020: " + N.n9120_obs + " лет наблюдений и " + (30 - N.n9120_obs) + " лет оценки по Кызыл-Суу и Чолпон-Ате (точность оценки отдельного года ±" + fmt(N.recon_se) + "°). Норма 1961–1990 и осадки — только наблюдения станции."));
+  }
+
+  function renderDaily(M) {
+    const m = M.m - 1;
+    const tb = $("drec"); tb.replaceChildren();
+    const hr = el("tr"); ["Дата", "Максимум", "Год", "Минимум", "Год", "Лет в ряду"].forEach(h => hr.append(el("th", null, h)));
+    const th = el("thead"); th.append(hr); tb.append(th);
+    const body = el("tbody");
+    M.drec.forEach((r, i) => {
+      const tr = el("tr");
+      tr.append(el("td", null, (i + 1) + " " + MG[m]));
+      tr.append(el("td", { class: "tmax" }, r.hi ? fmt(r.hi[0]) : "—"), el("td", null, r.hi ? String(r.hi[1]) : ""));
+      tr.append(el("td", { class: "tmin" }, r.lo ? fmt(r.lo[0]) : "—"), el("td", null, r.lo ? String(r.lo[1]) : ""));
+      tr.append(el("td", { class: "na" }, String(r.n)));
+      body.append(tr);
+    });
+    tb.append(body);
+  }
+
+  function renderNotes(M) {
+    const n = $("notes"); n.replaceChildren();
+    const add = (b, t, link) => {
+      const p = el("p"); p.append(el("b", null, b + " "), document.createTextNode(t));
+      if (link) { p.append(document.createTextNode(" ")); const a = el("a", { href: link[1], target: "_blank", rel: "noopener" }, link[0]); p.append(a); p.append(document.createTextNode(".")); }
+      n.append(p);
+    };
+    add("Источник данных.", "Срочные наблюдения метеостанции Каракол (индекс ВМО 36948, высота около 1716 м) из архива погоды сайта «Погода и климат»:", ["архив Каракола", "https://www.pogodaiklimat.ru/weather.php?id=36948"]);
+    add("Как считаются сутки.", "Как в мониторе Бишкека: метеосутки начинаются в 18 ч UTC (полночь по местному времени). Средняя — по восьми срокам с 18 ч предыдущих суток по 15 ч UTC; минимум — по ночному Tmin в 03 ч UTC и срочным значениям; максимум — по дневному Tmax в 15 ч UTC и срочным значениям; осадки — сумма за ночные (03 ч) и дневные (15 ч) 12 часов. Станция передаёт не все сроки: одиночный пропуск заполняется интерполяцией, а если сроков мало, средняя оценивается по минимуму и максимуму — такие значения выделены курсивом.");
+    add("Нормы.", "Сайт сравнивает с нормой 1991–2020 гг., но в 1998–2025 гг. данные Каракола не публиковались. Поэтому норма средней температуры 1991–2020 собрана из наблюдений 1991–1997 гг. и оценок по соседним станциям Кызыл-Суу и Чолпон-Ата (регрессия по годам совместных наблюдений 1950–1997 гг.). Нормы минимума и максимума получены из средней и типичной суточной амплитуды по суточным данным NOAA GSOD. Нормы для каждого дня — линейная интерполяция между серединами месяцев. Норма осадков — средняя станции за 1961–1990 гг.", ["летопись Каракола", "https://www.pogodaiklimat.ru/history/36948.htm"]);
+    add("Рекорды.", "Месячные рекорды — по летописи станции (температура " + DATA.notes.t_obs_years[0] + "–" + DATA.notes.t_obs_years[1] + ", осадки " + DATA.notes.r_obs_years[0] + "–" + DATA.notes.r_obs_years[1] + ") и данным монитора с 2026 г. Суточные рекорды — по неполному суточному ряду NOAA GSOD 1973–1997 (" + DATA.notes.gsod_days + " суток) (взяты только переданные станцией максимумы и минимумы) и данным монитора. В ряду каждого дня обычно всего 3–10 лет, поэтому точки на графике — наблюдённые экстремумы, а не настоящие рекорды; заметную часть дней тёплый месяц легко «перекрывает».", ["NOAA GSOD", "https://www.ncei.noaa.gov/access/search/data-search/global-summary-of-the-day"]);
+  }
+
+  window.addEventListener("hashchange", render);
+  const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  if (mq && mq.addEventListener) mq.addEventListener("change", render);
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  render();
+})();
+</script>
