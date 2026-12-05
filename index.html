@@ -1,0 +1,512 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>Монитор погоды Каракола</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@500;700&display=swap">
+<style>
+/* Layout: одна колонка ~ 980px; сводка -> график -> таблица -> рекорды -> методика. Цвета линий как на pogodaiklimat: мин синий, средняя зелёная, макс красный. */
+:root {
+  --bg: #f3f6f7;
+  --surface: #ffffff;
+  --ink: #17242b;
+  --muted: #5b6b73;
+  --line: #d6e0e4;
+  --grid: #e4ebee;
+  --accent: #1f6f8b;
+  --hot: #d2452f;
+  --cold: #2f62c9;
+  --mid: #2b8a3e;
+  --est: #8a6d1f;
+  --font-display: "Unbounded", "Golos Text", system-ui, sans-serif;
+  --font-body: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171b; --surface: #16222a; --ink: #e3ecef; --muted: #93a6ae; --line: #2a3a43; --grid: #1f2e36;
+    --accent: #5fb4d3; --hot: #ff7a63; --cold: #6f9cff; --mid: #5cc46f; --est: #d9b45a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171b; --surface: #16222a; --ink: #e3ecef; --muted: #93a6ae; --line: #2a3a43; --grid: #1f2e36;
+  --accent: #5fb4d3; --hot: #ff7a63; --cold: #6f9cff; --mid: #5cc46f; --est: #d9b45a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1000px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.45rem, 3.6vw, 2.1rem); line-height: 1.15; }
+h2 { font-size: 1.05rem; }
+p { margin: 0; }
+.eyebrow { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+header { display: grid; gap: 10px; }
+.months { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.months a { text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 5px 12px; border-radius: 999px; font-size: 0.86rem; }
+.months a:hover { border-color: var(--accent); }
+.months a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.months a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.updated { font-size: 0.82rem; color: var(--muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.tile .lab { font-size: 0.78rem; color: var(--muted); }
+.tile .big { font-family: var(--font-display); font-size: 1.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .sub { font-size: 0.82rem; color: var(--muted); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill.hot { background: color-mix(in srgb, var(--hot) 16%, transparent); color: var(--hot); }
+.pill.cold { background: color-mix(in srgb, var(--cold) 16%, transparent); color: var(--cold); }
+.pill.zero { background: var(--grid); color: var(--muted); }
+.lead { font-size: 0.95rem; max-width: 70ch; }
+
+section { display: grid; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
+.chart-box { position: relative; }
+.chart-box svg { display: block; width: 100%; height: auto; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 18px; height: 0; border-top: 3px solid; display: inline-block; }
+.sw.thin { border-top-width: 1px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 0.78rem; padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -110%); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.axis text { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
+
+.tscroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-weight: 600; font-size: 0.78rem; color: var(--muted); vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+td.tmin { color: var(--cold); }
+td.tmax { color: var(--hot); }
+td.tavg { font-weight: 600; }
+td.est { font-style: italic; color: var(--est); }
+td.na { color: var(--muted); }
+td.dev span { display: inline-block; min-width: 3.4em; padding: 1px 6px; border-radius: 5px; }
+tr.wknd td:first-child { color: var(--muted); }
+.rec { font-size: 0.68rem; font-weight: 600; padding: 0 5px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; font-style: normal; }
+.rec.hi { background: var(--hot); color: var(--surface); }
+.rec.lo { background: var(--cold); color: var(--surface); }
+tfoot td { font-weight: 600; border-bottom: none; border-top: 2px solid var(--line); }
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.reclist { display: grid; gap: 0; }
+.reclist div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
+.reclist div:last-child { border-bottom: none; }
+.reclist b { font-variant-numeric: tabular-nums; }
+details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+details[open] summary { margin-bottom: 10px; }
+.notes { display: grid; gap: 10px; font-size: 0.88rem; color: var(--muted); max-width: 80ch; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes a, .lead a { color: var(--accent); }
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .tile .big { font-size: 1.35rem; }
+}
+@media (prefers-reduced-motion: no-preference) { .months a { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Климатический монитор · Каракол, Иссык-Кульская область</div>
+    <h1 id="title">Погода в Караколе</h1>
+    <p class="updated" id="updated"></p>
+    <nav class="months" id="months" aria-label="Месяцы"></nav>
+  </header>
+
+  <section aria-label="Итоги месяца">
+    <div class="tiles" id="tiles"></div>
+    <p class="lead" id="lead"></p>
+  </section>
+
+  <section>
+    <h2 id="chartTitle">График хода температуры</h2>
+    <div class="card">
+      <div class="chart-box" id="chartBox"></div>
+      <div class="legend" style="margin-top:10px">
+        <span><i class="sw" style="border-color:var(--hot)"></i>максимум</span>
+        <span><i class="sw" style="border-color:var(--mid)"></i>средняя</span>
+        <span><i class="sw" style="border-color:var(--cold)"></i>минимум</span>
+        <span><i class="sw thin" style="border-color:var(--muted)"></i>нормы 1991–2020</span>
+        <span><i class="dot" style="background:var(--hot)"></i><i class="dot" style="background:var(--cold)"></i>наблюдённые экстремумы дня (неполный ряд)</span>
+        <span><i class="dot" style="background:var(--accent);border-radius:2px"></i>осадки, мм</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Температура и осадки по суткам</h2>
+    <div class="card tscroll"><table id="days"></table></div>
+    <p class="muted" style="font-size:.82rem">Курсивом отмечены значения, восстановленные по неполным срокам наблюдений. Прочерк — данных нет.</p>
+  </section>
+
+  <section>
+    <h2 id="histTitle">Все ноябри с 1879 года</h2>
+    <div class="card">
+      <div class="chart-box" id="histBox"></div>
+      <div class="legend" style="margin-top:10px">
+        <span><i class="dot" style="background:var(--ink)"></i>наблюдения станции</span>
+        <span><i class="dot" style="border:1.5px solid var(--muted)"></i>оценка по соседним станциям (1998–2025)</span>
+        <span><i class="dot" style="background:var(--accent)"></i>монитор (с 2026)</span>
+        <span><i class="sw thin" style="border-color:var(--mid)"></i>норма 1991–2020</span>
+        <span><i class="sw thin" style="border-color:var(--muted);border-top-style:dashed"></i>норма 1961–1990</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="grid2">
+      <div class="card">
+        <h2 style="margin-bottom:8px" id="mrecTitle">Месячные рекорды</h2>
+        <div class="reclist" id="mrec"></div>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:8px">Нормы месяца</h2>
+        <div class="reclist" id="mnorm"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <details class="card" id="drecBox">
+      <summary>Наблюдённые экстремумы по дням</summary>
+      <div class="tscroll"><table id="drec"></table></div>
+    </details>
+  </section>
+
+  <section class="notes" id="notes"></section>
+</div>
+
+<script>const DATA={"generated":"2026-12-05 18:45","last_day":"2026-11-30","station":{"name":"Каракол","wmo":"36948","lat":42.49,"lon":78.39,"alt":1716},"norms":[{"t6190":-6.3,"t9120":-5.7,"n9120_obs":7,"r6190":13,"nr":30,"tmax9120":0.2,"tmin9120":-10.9,"tmax6190":-0.3,"tmin6190":-11.5,"amp_n":97,"recon_se":0.53,"recon_n":47},{"t6190":-4.8,"t9120":-3.7,"n9120_obs":7,"r6190":14,"nr":30,"tmax9120":1.6,"tmin9120":-9.4,"tmax6190":0.5,"tmin6190":-10.5,"amp_n":87,"recon_se":0.66,"recon_n":47},{"t6190":0.7,"t9120":2.3,"n9120_obs":6,"r6190":23,"nr":30,"tmax9120":8.0,"tmin9120":-3.1,"tmax6190":6.4,"tmin6190":-4.7,"amp_n":62,"recon_se":0.78,"recon_n":46},{"t6190":7.8,"t9120":8.6,"n9120_obs":7,"r6190":43,"nr":28,"tmax9120":16.1,"tmin9120":1.5,"tmax6190":15.3,"tmin6190":0.7,"amp_n":47,"recon_se":0.42,"recon_n":47},{"t6190":11.9,"t9120":12.3,"n9120_obs":7,"r6190":53,"nr":30,"tmax9120":19.3,"tmin9120":4.8,"tmax6190":18.9,"tmin6190":4.4,"amp_n":31,"recon_se":0.61,"recon_n":47},{"t6190":15.3,"t9120":15.9,"n9120_obs":6,"r6190":51,"nr":29,"tmax9120":23.2,"tmin9120":8.7,"tmax6190":22.6,"tmin6190":8.1,"amp_n":26,"recon_se":0.28,"recon_n":47},{"t6190":17.2,"t9120":18.0,"n9120_obs":6,"r6190":57,"nr":29,"tmax9120":25.1,"tmin9120":10.7,"tmax6190":24.3,"tmin6190":9.9,"amp_n":23,"recon_se":0.28,"recon_n":47},{"t6190":16.7,"t9120":17.3,"n9120_obs":6,"r6190":53,"nr":30,"tmax9120":25.2,"tmin9120":9.5,"tmax6190":24.6,"tmin6190":8.9,"amp_n":29,"recon_se":0.2,"recon_n":47},{"t6190":12.6,"t9120":13.6,"n9120_obs":6,"r6190":42,"nr":30,"tmax9120":21.6,"tmin9120":6.0,"tmax6190":20.6,"tmin6190":5.0,"amp_n":33,"recon_se":0.46,"recon_n":47},{"t6190":6.6,"t9120":7.1,"n9120_obs":6,"r6190":31,"nr":29,"tmax9120":14.7,"tmin9120":0.5,"tmax6190":14.2,"tmin6190":0.0,"amp_n":51,"recon_se":0.32,"recon_n":47},{"t6190":0.6,"t9120":1.4,"n9120_obs":6,"r6190":24,"nr":30,"tmax9120":7.8,"tmin9120":-3.9,"tmax6190":7.0,"tmin6190":-4.7,"amp_n":69,"recon_se":0.91,"recon_n":47},{"t6190":-3.7,"t9120":-3.5,"n9120_obs":6,"r6190":15,"nr":29,"tmax9120":2.1,"tmin9120":-8.5,"tmax6190":1.9,"tmin6190":-8.7,"amp_n":125,"recon_se":0.83,"recon_n":47}],"notes":{"t_obs_years":[1879,1997],"r_obs_years":[1881,1991],"gsod_years":[1973,1997],"gsod_days":2258},"months":[{"y":2026,"m":9,"days":[{"d":1,"tmin":12.8,"tmax":25.8,"tavg":19.3,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":15.3,"dev":4.0},{"d":2,"tmin":11.9,"tmax":21.4,"tavg":16.2,"prec":18.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":15.2,"dev":1.0},{"d":3,"tmin":8.8,"tmax":23.9,"tavg":16.2,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":true,"tavg":false,"prec":false},"norm":15.1,"dev":1.1},{"d":4,"tmin":10.4,"tmax":19.4,"tavg":14.8,"prec":5.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":15.0,"dev":-0.2},{"d":5,"tmin":11.2,"tmax":19.8,"tavg":13.2,"prec":1.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":false,"tavg":false,"prec":false},"norm":14.8,"dev":-1.6},{"d":6,"tmin":7.5,"tmax":22.4,"tavg":14.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":false,"tavg":false,"prec":false},"norm":14.7,"dev":-0.3},{"d":7,"tmin":9.3,"tmax":24.3,"tavg":16.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":true,"tavg":false,"prec":false},"norm":14.6,"dev":1.9},{"d":8,"tmin":9.2,"tmax":24.6,"tavg":17.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":14.5,"dev":2.9},{"d":9,"tmin":13.5,"tmax":25.6,"tavg":19.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":14.3,"dev":5.1},{"d":10,"tmin":11.7,"tmax":27.8,"tavg":19.3,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":14.2,"dev":5.1},{"d":11,"tmin":10.6,"tmax":27.6,"tavg":19.0,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":14.1,"dev":4.9},{"d":12,"tmin":11.7,"tmax":29.8,"tavg":21.3,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":14.0,"dev":7.3},{"d":13,"tmin":9.8,"tmax":28.5,"tavg":18.8,"prec":0.0,"snow":null,"n":5,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":13.8,"dev":5.0},{"d":14,"tmin":10.5,"tmax":28.3,"tavg":19.4,"prec":0.0,"snow":null,"n":7,"est":{"tmin":true,"tmax":false,"tavg":false,"prec":false},"norm":13.7,"dev":5.7},{"d":15,"tmin":11.4,"tmax":27.7,"tavg":19.1,"prec":0.0,"snow":null,"n":7,"est":{"tmin":true,"tmax":false,"tavg":false,"prec":false},"norm":13.6,"dev":5.5},{"d":16,"tmin":11.3,"tmax":23.8,"tavg":16.8,"prec":1.5,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":13.4,"dev":3.4},{"d":17,"tmin":9.1,"tmax":25.2,"tavg":17.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":13.2,"dev":4.2},{"d":18,"tmin":null,"tmax":null,"tavg":null,"prec":0.0,"snow":null,"n":4,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":true},"norm":13.0,"dev":null},{"d":19,"tmin":null,"tmax":null,"tavg":null,"prec":null,"snow":null,"n":0,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":12.8,"dev":null},{"d":20,"tmin":9.7,"tmax":23.7,"tavg":16.4,"prec":0.0,"snow":null,"n":5,"est":{"tmin":false,"tmax":true,"tavg":true,"prec":false},"norm":12.6,"dev":3.8},{"d":21,"tmin":7.3,"tmax":23.3,"tavg":16.0,"prec":2.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":true,"tavg":false,"prec":false},"norm":12.3,"dev":3.7},{"d":22,"tmin":10.1,"tmax":23.4,"tavg":16.2,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":12.1,"dev":4.1},{"d":23,"tmin":11.0,"tmax":22.8,"tavg":16.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":11.9,"dev":4.5},{"d":24,"tmin":11.8,"tmax":20.5,"tavg":15.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":11.7,"dev":3.8},{"d":25,"tmin":9.3,"tmax":17.1,"tavg":12.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":true,"tmax":false,"tavg":false,"prec":false},"norm":11.5,"dev":1.0},{"d":26,"tmin":5.8,"tmax":20.4,"tavg":12.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":11.3,"dev":1.1},{"d":27,"tmin":4.8,"tmax":21.1,"tavg":11.9,"prec":0.6,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":11.1,"dev":0.8},{"d":28,"tmin":5.4,"tmax":21.8,"tavg":13.2,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":10.9,"dev":2.3},{"d":29,"tmin":6.5,"tmax":22.0,"tavg":14.4,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":10.7,"dev":3.7},{"d":30,"tmin":6.6,"tmax":24.8,"tavg":15.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":10.5,"dev":4.9}],"dnorm":{"tmin":[7.6,7.5,7.4,7.3,7.2,7.1,6.9,6.8,6.7,6.6,6.5,6.3,6.2,6.1,6.0,5.8,5.6,5.5,5.3,5.1,4.9,4.8,4.6,4.4,4.2,4.0,3.9,3.7,3.5,3.3],"tavg":[15.3,15.2,15.1,15.0,14.8,14.7,14.6,14.5,14.3,14.2,14.1,14.0,13.8,13.7,13.6,13.4,13.2,13.0,12.8,12.6,12.3,12.1,11.9,11.7,11.5,11.3,11.1,10.9,10.7,10.5],"tmax":[23.3,23.2,23.0,22.9,22.8,22.7,22.6,22.4,22.3,22.2,22.1,22.0,21.8,21.7,21.6,21.4,21.2,20.9,20.7,20.5,20.3,20.0,19.8,19.6,19.4,19.2,18.9,18.7,18.5,18.3]},"complete":true,"n_avg":28,"tavg":16.4,"norm_part":13.2,"dev":3.2,"prec":28.1,"n_prec":29,"low":{"v":4.8,"d":[27]},"high":{"v":29.8,"d":[12]},"norm":{"t6190":12.6,"t9120":13.6,"n9120_obs":6,"r6190":42,"nr":30,"tmax9120":21.6,"tmin9120":6.0,"tmax6190":20.6,"tmin6190":5.0,"amp_n":33,"recon_se":0.46,"recon_n":47},"counts":true,"series":[[1879,11.2,"obs"],[1880,10.8,"obs"],[1881,12.7,"obs"],[1882,11.4,"obs"],[1883,11.4,"obs"],[1884,13.0,"obs"],[1885,13.4,"obs"],[1886,10.8,"obs"],[1887,11.7,"obs"],[1888,11.7,"obs"],[1889,13.4,"obs"],[1890,11.7,"obs"],[1891,13.7,"obs"],[1892,11.5,"obs"],[1893,15.5,"obs"],[1894,14.4,"obs"],[1895,12.7,"obs"],[1896,11.3,"obs"],[1897,12.4,"obs"],[1898,10.8,"obs"],[1899,12.1,"obs"],[1900,13.6,"obs"],[1901,13.2,"obs"],[1902,11.9,"obs"],[1903,10.5,"obs"],[1904,12.2,"obs"],[1905,12.9,"obs"],[1906,12.6,"obs"],[1907,10.8,"obs"],[1908,13.1,"obs"],[1909,11.2,"obs"],[1910,12.3,"obs"],[1911,13.2,"obs"],[1912,10.9,"obs"],[1913,13.3,"obs"],[1914,15.1,"obs"],[1915,14.9,"obs"],[1916,13.4,"obs"],[1917,14.0,"obs"],[1918,12.6,"obs"],[1919,11.1,"obs"],[1920,10.2,"obs"],[1921,11.2,"obs"],[1922,13.2,"obs"],[1923,10.0,"obs"],[1924,12.6,"obs"],[1925,13.1,"obs"],[1926,12.1,"obs"],[1927,11.0,"obs"],[1928,9.7,"obs"],[1929,12.9,"obs"],[1930,10.8,"obs"],[1931,14.4,"obs"],[1932,11.7,"obs"],[1933,12.3,"obs"],[1934,9.5,"obs"],[1935,10.4,"obs"],[1936,12.2,"obs"],[1937,12.2,"obs"],[1938,11.2,"obs"],[1939,12.8,"obs"],[1940,10.7,"obs"],[1941,12.4,"obs"],[1942,12.5,"obs"],[1943,13.4,"obs"],[1944,12.3,"obs"],[1945,12.8,"obs"],[1946,13.2,"obs"],[1947,12.6,"obs"],[1948,12.1,"obs"],[1949,9.8,"obs"],[1950,12.4,"obs"],[1951,14.2,"obs"],[1952,12.6,"obs"],[1953,13.8,"obs"],[1954,12.5,"obs"],[1955,11.4,"obs"],[1956,13.0,"obs"],[1957,11.2,"obs"],[1958,12.6,"obs"],[1959,15.6,"obs"],[1960,12.1,"obs"],[1961,13.4,"obs"],[1962,12.0,"obs"],[1963,12.8,"obs"],[1964,11.4,"obs"],[1965,11.8,"obs"],[1966,13.0,"obs"],[1967,12.4,"obs"],[1968,12.3,"obs"],[1969,11.6,"obs"],[1970,12.8,"obs"],[1971,11.1,"obs"],[1972,11.8,"obs"],[1973,11.8,"obs"],[1974,11.7,"obs"],[1975,12.1,"obs"],[1976,12.2,"obs"],[1977,13.6,"obs"],[1978,13.8,"obs"],[1979,11.7,"obs"],[1980,12.8,"obs"],[1981,11.7,"obs"],[1982,11.8,"obs"],[1983,12.9,"obs"],[1984,12.0,"obs"],[1985,13.4,"obs"],[1986,14.3,"obs"],[1987,13.3,"obs"],[1988,12.8,"obs"],[1989,12.8,"obs"],[1990,15.5,"obs"],[1991,14.6,"obs"],[1992,12.7,"obs"],[1993,14.0,"obs"],[1994,11.0,"obs"],[1995,13.9,"obs"],[1996,14.7,"obs"],[1997,14.7,"est"],[1998,14.4,"est"],[1999,14.0,"est"],[2000,13.4,"est"],[2001,12.7,"est"],[2002,13.1,"est"],[2003,14.0,"est"],[2004,13.4,"est"],[2005,13.7,"est"],[2006,13.3,"est"],[2007,13.7,"est"],[2008,13.4,"est"],[2009,12.3,"est"],[2010,13.1,"est"],[2011,14.1,"est"],[2012,13.6,"est"],[2013,14.4,"est"],[2014,13.4,"est"],[2015,12.3,"est"],[2016,15.0,"est"],[2017,14.7,"est"],[2018,13.5,"est"],[2019,13.3,"est"],[2020,12.6,"est"],[2021,15.2,"est"],[2023,13.4,"est"],[2024,12.6,"est"],[2025,14.3,"est"],[2026,16.4,"mon"]],"rseries":[[1881,49.0],[1882,47.0],[1883,21.0],[1884,3.0],[1885,12.0],[1886,98.0],[1887,41.0],[1888,21.0],[1889,23.0],[1891,27.0],[1892,42.0],[1893,0.0],[1894,10.0],[1895,48.0],[1896,48.0],[1900,37.0],[1901,65.0],[1902,67.0],[1903,88.0],[1904,58.0],[1905,30.0],[1906,39.0],[1907,61.0],[1908,19.0],[1909,48.0],[1910,63.0],[1911,25.0],[1912,34.0],[1913,34.0],[1914,30.0],[1915,18.0],[1917,11.0],[1921,39.0],[1922,25.0],[1923,60.0],[1924,44.0],[1925,7.0],[1926,37.0],[1927,103.0],[1928,64.0],[1929,15.0],[1930,40.0],[1931,14.0],[1932,27.0],[1933,75.0],[1934,79.0],[1935,78.0],[1936,54.0],[1937,59.0],[1938,34.0],[1939,40.0],[1940,69.0],[1941,31.0],[1942,29.0],[1943,13.0],[1944,28.0],[1945,57.0],[1946,6.0],[1947,64.0],[1948,24.0],[1949,108.0],[1950,43.0],[1951,25.0],[1952,37.0],[1953,11.0],[1954,38.0],[1955,50.0],[1956,23.0],[1957,49.0],[1958,50.0],[1959,5.0],[1960,42.0],[1961,19.0],[1962,59.0],[1963,9.0],[1964,58.0],[1965,49.0],[1966,57.0],[1967,34.0],[1968,31.0],[1969,29.0],[1970,56.0],[1971,43.0],[1972,59.0],[1973,69.0],[1974,36.0],[1975,65.0],[1976,60.0],[1977,33.0],[1978,4.0],[1979,48.0],[1980,52.0],[1981,54.0],[1982,30.0],[1983,36.0],[1984,25.0],[1985,19.0],[1986,33.0],[1987,79.0],[1988,75.0],[1989,39.0],[1990,13.0],[2026,28.1]],"rec":{"warm":[2026,16.4,"mon"],"cold":[1934,9.5,"obs"],"wet":[1949,108.0],"dry":[1893,0.0],"rmax":[1886,50.0],"t_years":[1879,2026,119],"r_years":[1881,2026,103],"warm_est":[2021,15.2,"est"],"cold_est":[2009,12.3,"est"]},"rank":{"warmer_obs":0,"n_obs":118,"warmer_all":0,"n_all":146},"absx":{"hi":[29.8,"2026-09-12"],"lo":[-2.5,"1996-09-17"],"years":21},"drec":[{"hi":[25.8,2026],"lo":[2.0,1994],"n":4},{"hi":[22.0,1976],"lo":[2.0,1994],"n":3},{"hi":[24.0,1979],"lo":[8.8,2026],"n":3},{"hi":[26.0,1976],"lo":[4.0,1973],"n":5},{"hi":[28.0,1976],"lo":[4.0,1981],"n":7},{"hi":[24.0,1976],"lo":[7.5,2026],"n":4},{"hi":[26.0,1979],"lo":[1.0,1994],"n":6},{"hi":[24.6,2026],"lo":[9.2,2026],"n":2},{"hi":[25.6,2026],"lo":[6.0,1995],"n":6},{"hi":[27.8,2026],"lo":[5.0,1975],"n":9},{"hi":[27.6,2026],"lo":[5.6,1982],"n":3},{"hi":[29.8,2026],"lo":[4.0,1976],"n":6},{"hi":[28.5,2026],"lo":[9.8,2026],"n":3},{"hi":[28.3,2026],"lo":[2.0,1976],"n":5},{"hi":[27.7,2026],"lo":[9.1,1990],"n":4},{"hi":[23.8,2026],"lo":[2.0,1976],"n":6},{"hi":[26.1,1990],"lo":[-2.5,1996],"n":7},{"hi":[24.8,1990],"lo":[5.5,1982],"n":6},{"hi":[20.0,1976],"lo":[4.7,1982],"n":4},{"hi":[24.1,1986],"lo":[2.2,1994],"n":6},{"hi":[26.4,1995],"lo":[2.8,1983],"n":10},{"hi":[24.0,1980],"lo":[2.7,1984],"n":9},{"hi":[22.8,2026],"lo":[4.7,1983],"n":6},{"hi":[23.0,1995],"lo":[4.5,1991],"n":6},{"hi":[24.0,1977],"lo":[1.5,1994],"n":7},{"hi":[26.0,1978],"lo":[-0.5,1984],"n":6},{"hi":[24.0,1977],"lo":[3.1,1991],"n":10},{"hi":[21.8,2026],"lo":[5.4,2026],"n":2},{"hi":[24.0,1977],"lo":[4.0,1994],"n":5},{"hi":[24.8,2026],"lo":[1.4,1982],"n":9}],"drec_prev":[{"hi":[25.7,1991],"lo":[2.0,1994],"n":3},{"hi":[22.0,1976],"lo":[2.0,1994],"n":2},{"hi":[24.0,1979],"lo":null,"n":2},{"hi":[26.0,1976],"lo":[4.0,1973],"n":4},{"hi":[28.0,1976],"lo":[4.0,1981],"n":6},{"hi":[24.0,1976],"lo":[8.0,1984],"n":3},{"hi":[26.0,1979],"lo":[1.0,1994],"n":5},{"hi":[21.0,1995],"lo":null,"n":1},{"hi":[22.0,1995],"lo":[6.0,1995],"n":5},{"hi":[24.1,1995],"lo":[5.0,1975],"n":8},{"hi":[22.0,1982],"lo":[5.6,1982],"n":2},{"hi":[23.0,1978],"lo":[4.0,1976],"n":5},{"hi":[22.0,1979],"lo":null,"n":2},{"hi":[25.9,1990],"lo":[2.0,1976],"n":4},{"hi":[26.6,1990],"lo":[9.1,1990],"n":3},{"hi":[23.0,1977],"lo":[2.0,1976],"n":5},{"hi":[26.1,1990],"lo":[-2.5,1996],"n":6},{"hi":[24.8,1990],"lo":[5.5,1982],"n":5},{"hi":[20.0,1976],"lo":[4.7,1982],"n":3},{"hi":[24.1,1986],"lo":[2.2,1994],"n":5},{"hi":[26.4,1995],"lo":[2.8,1983],"n":9},{"hi":[24.0,1980],"lo":[2.7,1984],"n":8},{"hi":[17.0,1988],"lo":[4.7,1983],"n":5},{"hi":[23.0,1995],"lo":[4.5,1991],"n":5},{"hi":[24.0,1977],"lo":[1.5,1994],"n":6},{"hi":[26.0,1978],"lo":[-0.5,1984],"n":5},{"hi":[24.0,1977],"lo":[3.1,1991],"n":9},{"hi":[20.0,1978],"lo":null,"n":1},{"hi":[24.0,1977],"lo":[4.0,1994],"n":4},{"hi":[24.0,1986],"lo":[1.4,1982],"n":8}]},{"y":2026,"m":10,"days":[{"d":1,"tmin":9.3,"tmax":23.3,"tavg":15.9,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":10.2,"dev":5.7},{"d":2,"tmin":9.1,"tmax":20.0,"tavg":13.0,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":10.0,"dev":3.0},{"d":3,"tmin":3.9,"tmax":23.0,"tavg":12.9,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":9.8,"dev":3.1},{"d":4,"tmin":6.6,"tmax":25.1,"tavg":14.5,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":9.6,"dev":4.9},{"d":5,"tmin":8.2,"tmax":20.8,"tavg":12.3,"prec":7.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":9.4,"dev":2.9},{"d":6,"tmin":6.5,"tmax":18.7,"tavg":11.2,"prec":3.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":9.2,"dev":2.0},{"d":7,"tmin":3.9,"tmax":18.4,"tavg":10.5,"prec":0.6,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":9.0,"dev":1.5},{"d":8,"tmin":3.2,"tmax":18.8,"tavg":11.0,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":8.8,"dev":2.2},{"d":9,"tmin":3.3,"tmax":19.5,"tavg":11.4,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":8.6,"dev":2.8},{"d":10,"tmin":3.8,"tmax":18.7,"tavg":11.0,"prec":2.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":8.4,"dev":2.6},{"d":11,"tmin":3.0,"tmax":20.1,"tavg":12.1,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":8.1,"dev":4.0},{"d":12,"tmin":4.1,"tmax":21.0,"tavg":11.5,"prec":0.0,"snow":null,"n":4,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":7.9,"dev":3.6},{"d":13,"tmin":6.1,"tmax":15.1,"tavg":9.1,"prec":9.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":7.7,"dev":1.4},{"d":14,"tmin":3.2,"tmax":16.8,"tavg":9.3,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":7.5,"dev":1.8},{"d":15,"tmin":6.1,"tmax":15.2,"tavg":8.2,"prec":11.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":7.3,"dev":0.9},{"d":16,"tmin":3.7,"tmax":15.8,"tavg":8.8,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":7.1,"dev":1.7},{"d":17,"tmin":-1.4,"tmax":16.4,"tavg":7.6,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":6.9,"dev":0.7},{"d":18,"tmin":0.3,"tmax":16.7,"tavg":9.3,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":6.7,"dev":2.6},{"d":19,"tmin":2.6,"tmax":17.2,"tavg":9.3,"prec":0.0,"snow":null,"n":5,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":6.5,"dev":2.8},{"d":20,"tmin":1.0,"tmax":16.2,"tavg":7.9,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":true,"tavg":true,"prec":true},"norm":6.3,"dev":1.6},{"d":21,"tmin":4.1,"tmax":14.5,"tavg":8.6,"prec":0.0,"snow":null,"n":3,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":6.1,"dev":2.5},{"d":22,"tmin":7.4,"tmax":16.2,"tavg":11.9,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":6.0,"dev":5.9},{"d":23,"tmin":7.1,"tmax":12.5,"tavg":9.6,"prec":0.0,"snow":null,"n":4,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":5.8,"dev":3.8},{"d":24,"tmin":3.5,"tmax":null,"tavg":null,"prec":null,"snow":null,"n":3,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":5.6,"dev":null},{"d":25,"tmin":-5.2,"tmax":13.1,"tavg":3.2,"prec":0.0,"snow":null,"n":5,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":5.4,"dev":-2.2},{"d":26,"tmin":-2.0,"tmax":12.1,"tavg":4.5,"prec":0.4,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":5.2,"dev":-0.7},{"d":27,"tmin":-2.7,"tmax":13.7,"tavg":5.2,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":5.0,"dev":0.2},{"d":28,"tmin":-1.6,"tmax":14.7,"tavg":5.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":4.8,"dev":0.7},{"d":29,"tmin":-0.8,"tmax":13.6,"tavg":5.5,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":4.6,"dev":0.9},{"d":30,"tmin":1.0,"tmax":13.5,"tavg":6.4,"prec":2.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":4.4,"dev":2.0},{"d":31,"tmin":-0.2,"tmax":13.7,"tavg":5.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":4.2,"dev":1.3}],"dnorm":{"tmin":[3.2,3.0,2.8,2.6,2.5,2.3,2.1,1.9,1.7,1.6,1.4,1.2,1.0,0.9,0.7,0.5,0.4,0.2,0.1,-0.1,-0.2,-0.4,-0.5,-0.7,-0.8,-1.0,-1.1,-1.3,-1.4,-1.6,-1.7],"tavg":[10.2,10.0,9.8,9.6,9.4,9.2,9.0,8.8,8.6,8.4,8.1,7.9,7.7,7.5,7.3,7.1,6.9,6.7,6.5,6.3,6.1,6.0,5.8,5.6,5.4,5.2,5.0,4.8,4.6,4.4,4.2],"tmax":[18.0,17.8,17.6,17.4,17.1,16.9,16.7,16.5,16.3,16.0,15.8,15.6,15.4,15.1,14.9,14.7,14.5,14.2,14.0,13.8,13.5,13.3,13.1,12.9,12.6,12.4,12.2,11.9,11.7,11.5,11.2]},"complete":true,"n_avg":30,"tavg":9.4,"norm_part":7.2,"dev":2.2,"prec":35.0,"n_prec":30,"low":{"v":-5.2,"d":[25]},"high":{"v":25.1,"d":[4]},"norm":{"t6190":6.6,"t9120":7.1,"n9120_obs":6,"r6190":31,"nr":29,"tmax9120":14.7,"tmin9120":0.5,"tmax6190":14.2,"tmin6190":0.0,"amp_n":51,"recon_se":0.32,"recon_n":47},"counts":true,"series":[[1879,5.6,"obs"],[1880,7.5,"obs"],[1881,5.9,"obs"],[1882,3.2,"obs"],[1883,5.5,"obs"],[1884,4.3,"obs"],[1885,6.5,"obs"],[1886,5.3,"obs"],[1887,8.9,"obs"],[1888,7.3,"obs"],[1889,3.9,"obs"],[1890,6.8,"obs"],[1891,4.3,"obs"],[1892,6.1,"obs"],[1893,5.9,"obs"],[1894,6.3,"obs"],[1895,4.8,"obs"],[1896,5.0,"obs"],[1897,5.7,"obs"],[1898,6.4,"obs"],[1899,6.5,"obs"],[1900,5.8,"obs"],[1901,3.0,"obs"],[1902,7.0,"obs"],[1903,7.1,"obs"],[1904,3.6,"obs"],[1905,7.7,"obs"],[1906,7.1,"obs"],[1907,3.9,"obs"],[1908,4.7,"obs"],[1909,4.8,"obs"],[1910,7.1,"obs"],[1911,5.2,"obs"],[1912,7.3,"obs"],[1913,7.8,"obs"],[1914,7.0,"obs"],[1915,7.2,"obs"],[1916,6.8,"obs"],[1917,7.0,"obs"],[1918,6.7,"obs"],[1919,6.7,"obs"],[1920,6.7,"obs"],[1921,5.4,"obs"],[1922,6.5,"obs"],[1923,6.1,"obs"],[1924,6.0,"obs"],[1925,7.9,"obs"],[1926,6.0,"obs"],[1927,8.2,"obs"],[1928,5.6,"obs"],[1929,3.0,"obs"],[1930,5.2,"obs"],[1931,7.5,"obs"],[1932,4.2,"obs"],[1933,4.2,"obs"],[1934,4.0,"obs"],[1935,5.8,"obs"],[1936,7.1,"obs"],[1937,5.5,"obs"],[1938,6.3,"obs"],[1939,6.5,"obs"],[1940,7.4,"obs"],[1941,9.2,"obs"],[1942,6.7,"obs"],[1943,5.4,"obs"],[1944,5.2,"obs"],[1945,7.5,"obs"],[1946,7.9,"obs"],[1947,5.8,"obs"],[1948,6.3,"obs"],[1949,5.7,"obs"],[1950,5.8,"obs"],[1951,6.9,"obs"],[1952,5.7,"obs"],[1953,3.2,"obs"],[1954,7.1,"obs"],[1955,6.2,"obs"],[1956,7.1,"obs"],[1957,5.7,"obs"],[1958,6.1,"obs"],[1959,7.9,"obs"],[1960,6.8,"obs"],[1961,5.1,"obs"],[1962,6.3,"obs"],[1963,7.5,"obs"],[1964,5.3,"obs"],[1965,7.5,"obs"],[1966,6.0,"obs"],[1967,6.1,"obs"],[1968,6.3,"obs"],[1969,7.2,"obs"],[1970,6.7,"obs"],[1971,7.4,"obs"],[1972,6.2,"obs"],[1973,6.1,"obs"],[1974,5.6,"obs"],[1975,6.4,"obs"],[1976,6.2,"obs"],[1977,7.0,"obs"],[1978,7.8,"obs"],[1979,9.5,"obs"],[1980,8.6,"obs"],[1981,4.7,"obs"],[1982,7.0,"obs"],[1983,7.1,"obs"],[1984,5.8,"obs"],[1985,7.2,"obs"],[1986,7.7,"obs"],[1987,3.1,"obs"],[1988,5.4,"obs"],[1989,7.5,"obs"],[1990,7.6,"obs"],[1991,7.0,"obs"],[1992,6.7,"obs"],[1993,5.5,"obs"],[1994,7.4,"obs"],[1995,6.4,"obs"],[1996,5.7,"obs"],[1997,10.6,"est"],[1998,7.7,"est"],[1999,7.7,"est"],[2000,5.6,"est"],[2001,6.1,"est"],[2002,8.9,"est"],[2003,6.6,"est"],[2004,7.1,"est"],[2005,7.4,"est"],[2006,9.3,"est"],[2007,5.5,"est"],[2008,7.4,"est"],[2009,7.9,"est"],[2010,7.5,"est"],[2011,7.7,"est"],[2012,6.2,"est"],[2013,8.9,"est"],[2014,6.2,"est"],[2015,8.3,"est"],[2016,5.3,"est"],[2017,7.8,"est"],[2018,6.9,"est"],[2019,7.1,"est"],[2020,5.3,"est"],[2021,5.0,"est"],[2023,9.1,"est"],[2024,7.9,"est"],[2025,8.5,"est"],[2026,9.4,"mon"]],"rseries":[[1881,56.0],[1882,46.0],[1883,4.0],[1884,15.0],[1885,75.0],[1886,40.0],[1887,12.0],[1888,38.0],[1889,18.0],[1891,61.0],[1892,37.0],[1893,13.0],[1894,10.0],[1895,29.0],[1896,48.0],[1900,44.0],[1901,123.0],[1902,40.0],[1903,27.0],[1904,15.0],[1905,20.0],[1906,64.0],[1907,37.0],[1908,24.0],[1909,84.0],[1910,32.0],[1911,34.0],[1912,30.0],[1913,16.0],[1914,17.0],[1916,5.0],[1917,36.0],[1920,15.0],[1921,64.0],[1922,39.0],[1923,40.0],[1924,21.0],[1925,20.0],[1926,22.0],[1927,25.0],[1928,16.0],[1929,55.0],[1930,39.0],[1931,11.0],[1932,29.0],[1933,56.0],[1934,21.0],[1935,40.0],[1936,45.0],[1937,75.0],[1938,20.0],[1939,49.0],[1940,95.0],[1941,26.0],[1942,9.0],[1943,26.0],[1944,33.0],[1945,24.0],[1946,26.0],[1947,72.0],[1948,11.0],[1949,4.0],[1950,41.0],[1951,62.0],[1952,10.0],[1953,59.0],[1954,18.0],[1955,2.0],[1956,10.0],[1957,31.0],[1958,63.0],[1959,38.0],[1960,31.0],[1961,27.0],[1962,15.0],[1963,47.0],[1964,10.0],[1965,18.0],[1966,24.0],[1967,45.0],[1968,9.0],[1969,25.0],[1970,27.0],[1971,19.0],[1972,40.0],[1973,14.0],[1974,55.0],[1975,17.0],[1976,34.0],[1978,14.0],[1979,4.0],[1980,21.0],[1981,62.0],[1982,17.0],[1983,27.0],[1984,39.0],[1985,30.0],[1986,37.0],[1987,77.0],[1988,88.0],[1989,30.0],[1990,37.0],[2026,35.0]],"rec":{"warm":[1979,9.5,"obs"],"cold":[1901,3.0,"obs"],"wet":[1901,123.0],"dry":[1955,2.0],"rmax":[1958,34.0],"t_years":[1879,2026,119],"r_years":[1881,2026,103],"warm_est":[1997,10.6,"est"],"cold_est":[2021,5.0,"est"]},"rank":{"warmer_obs":1,"n_obs":118,"warmer_all":2,"n_all":146},"absx":{"hi":[25.1,"2026-10-04"],"lo":[-8.5,"1995-10-19"],"years":23},"drec":[{"hi":[23.6,1990],"lo":[6.2,1990],"n":5},{"hi":[23.0,1990],"lo":[4.0,1976],"n":4},{"hi":[23.0,2026],"lo":[2.0,1992],"n":7},{"hi":[25.1,2026],"lo":[4.5,1995],"n":6},{"hi":[20.8,2026],"lo":[8.2,2026],"n":5},{"hi":[21.0,1980],"lo":[-1.5,1996],"n":7},{"hi":[22.1,1986],"lo":[-2.0,1976],"n":8},{"hi":[21.6,1986],"lo":[-1.5,1994],"n":11},{"hi":[20.7,1995],"lo":[-3.0,1976],"n":6},{"hi":[20.0,1977],"lo":[-1.0,1976],"n":6},{"hi":[20.1,2026],"lo":[-1.5,1996],"n":7},{"hi":[21.0,2026],"lo":[2.0,1992],"n":7},{"hi":[19.4,1990],"lo":[1.6,1990],"n":7},{"hi":[18.0,1976],"lo":[-0.5,1994],"n":9},{"hi":[18.3,1992],"lo":[2.0,1976],"n":7},{"hi":[18.0,1976],"lo":[-2.0,1994],"n":6},{"hi":[18.0,1976],"lo":[-1.4,2026],"n":9},{"hi":[16.7,2026],"lo":[-0.9,1993],"n":5},{"hi":[20.0,1979],"lo":[-8.5,1995],"n":7},{"hi":[16.2,2026],"lo":[1.0,2026],"n":3},{"hi":[15.0,1979],"lo":[-5.4,1995],"n":6},{"hi":[16.2,2026],"lo":[-4.0,1976],"n":6},{"hi":[17.0,1982],"lo":[-5.0,1976],"n":8},{"hi":[14.1,1992],"lo":[-1.2,1990],"n":8},{"hi":[14.0,1978],"lo":[-5.2,2026],"n":5},{"hi":[18.0,1979],"lo":[-4.0,1975],"n":9},{"hi":[15.6,1992],"lo":[-4.0,1975],"n":8},{"hi":[17.0,1979],"lo":[-7.5,1995],"n":11},{"hi":[13.6,2026],"lo":[-3.7,1995],"n":6},{"hi":[16.6,1992],"lo":[-2.5,1995],"n":7},{"hi":[13.7,2026],"lo":[-2.0,1995],"n":4}],"drec_prev":[{"hi":[23.6,1990],"lo":[6.2,1990],"n":4},{"hi":[23.0,1990],"lo":[4.0,1976],"n":3},{"hi":[21.4,1990],"lo":[2.0,1992],"n":6},{"hi":[20.0,1990],"lo":[4.5,1995],"n":5},{"hi":[20.2,1989],"lo":null,"n":4},{"hi":[21.0,1980],"lo":[-1.5,1996],"n":6},{"hi":[22.1,1986],"lo":[-2.0,1976],"n":7},{"hi":[21.6,1986],"lo":[-1.5,1994],"n":10},{"hi":[20.7,1995],"lo":[-3.0,1976],"n":5},{"hi":[20.0,1977],"lo":[-1.0,1976],"n":5},{"hi":[20.0,1975],"lo":[-1.5,1996],"n":6},{"hi":[18.6,1996],"lo":[2.0,1992],"n":6},{"hi":[19.4,1990],"lo":[1.6,1990],"n":6},{"hi":[18.0,1976],"lo":[-0.5,1994],"n":8},{"hi":[18.3,1992],"lo":[2.0,1976],"n":6},{"hi":[18.0,1976],"lo":[-2.0,1994],"n":5},{"hi":[18.0,1976],"lo":[4.0,1976],"n":8},{"hi":[15.2,1989],"lo":[-0.9,1993],"n":4},{"hi":[20.0,1979],"lo":[-8.5,1995],"n":6},{"hi":[16.0,1979],"lo":null,"n":2},{"hi":[15.0,1979],"lo":[-5.4,1995],"n":5},{"hi":[14.0,1977],"lo":[-4.0,1976],"n":5},{"hi":[17.0,1982],"lo":[-5.0,1976],"n":7},{"hi":[14.1,1992],"lo":[-1.2,1990],"n":7},{"hi":[14.0,1978],"lo":[-3.0,1996],"n":4},{"hi":[18.0,1979],"lo":[-4.0,1975],"n":8},{"hi":[15.6,1992],"lo":[-4.0,1975],"n":7},{"hi":[17.0,1979],"lo":[-7.5,1995],"n":10},{"hi":[11.6,1994],"lo":[-3.7,1995],"n":5},{"hi":[16.6,1992],"lo":[-2.5,1995],"n":6},{"hi":[12.0,1978],"lo":[-2.0,1995],"n":3}]},{"y":2026,"m":11,"days":[{"d":1,"tmin":-2.1,"tmax":13.5,"tavg":5.1,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":4.1,"dev":1.0},{"d":2,"tmin":0.3,"tmax":null,"tavg":null,"prec":0.0,"snow":null,"n":5,"est":{"tmin":false,"tmax":true,"tavg":false,"prec":true},"norm":3.9,"dev":null},{"d":3,"tmin":null,"tmax":null,"tavg":null,"prec":null,"snow":null,"n":0,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":3.7,"dev":null},{"d":4,"tmin":-1.9,"tmax":13.2,"tavg":4.4,"prec":0.0,"snow":null,"n":4,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":3.5,"dev":0.9},{"d":5,"tmin":-1.1,"tmax":12.7,"tavg":4.5,"prec":1.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":3.3,"dev":1.2},{"d":6,"tmin":1.3,"tmax":14.2,"tavg":5.8,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":3.1,"dev":2.7},{"d":7,"tmin":-0.7,"tmax":15.1,"tavg":5.7,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.9,"dev":2.8},{"d":8,"tmin":-0.3,"tmax":15.6,"tavg":6.0,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.7,"dev":3.3},{"d":9,"tmin":-1.9,"tmax":14.2,"tavg":5.5,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.5,"dev":3.0},{"d":10,"tmin":-0.6,"tmax":15.4,"tavg":5.7,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.3,"dev":3.4},{"d":11,"tmin":1.5,"tmax":8.2,"tavg":4.1,"prec":5.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.2,"dev":1.9},{"d":12,"tmin":0.0,"tmax":8.6,"tavg":3.1,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":2.0,"dev":1.1},{"d":13,"tmin":-2.3,"tmax":9.4,"tavg":2.5,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":1.8,"dev":0.7},{"d":14,"tmin":-1.7,"tmax":null,"tavg":null,"prec":null,"snow":null,"n":3,"est":{"tmin":true,"tmax":true,"tavg":false,"prec":false},"norm":1.6,"dev":null},{"d":15,"tmin":-3.9,"tmax":8.0,"tavg":0.8,"prec":0.0,"snow":null,"n":4,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":1.4,"dev":-0.6},{"d":16,"tmin":-4.5,"tmax":4.7,"tavg":0.7,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":1.2,"dev":-0.5},{"d":17,"tmin":-6.1,"tmax":7.7,"tavg":-1.0,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":1.1,"dev":-2.1},{"d":18,"tmin":-4.5,"tmax":8.5,"tavg":0.9,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.9,"dev":0.0},{"d":19,"tmin":-3.3,"tmax":10.1,"tavg":1.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.8,"dev":0.7},{"d":20,"tmin":-3.7,"tmax":10.3,"tavg":1.7,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.6,"dev":1.1},{"d":21,"tmin":-3.1,"tmax":9.5,"tavg":2.2,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.5,"dev":1.7},{"d":22,"tmin":-2.4,"tmax":10.8,"tavg":3.0,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.3,"dev":2.7},{"d":23,"tmin":-2.5,"tmax":10.0,"tavg":2.5,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":0.1,"dev":2.4},{"d":24,"tmin":-1.8,"tmax":10.4,"tavg":3.3,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.0,"dev":3.3},{"d":25,"tmin":1.3,"tmax":11.2,"tavg":4.9,"prec":0.0,"snow":null,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.2,"dev":5.1},{"d":26,"tmin":-0.9,"tmax":12.9,"tavg":4.2,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.3,"dev":4.5},{"d":27,"tmin":-1.3,"tmax":9.8,"tavg":2.9,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.5,"dev":3.4},{"d":28,"tmin":-1.1,"tmax":9.4,"tavg":2.5,"prec":3.0,"snow":4.0,"n":8,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.7,"dev":3.2},{"d":29,"tmin":-0.4,"tmax":9.0,"tavg":3.3,"prec":0.0,"snow":null,"n":7,"est":{"tmin":false,"tmax":false,"tavg":false,"prec":false},"norm":-0.8,"dev":4.1},{"d":30,"tmin":1.7,"tmax":7.8,"tavg":3.6,"prec":0.0,"snow":null,"n":6,"est":{"tmin":false,"tmax":false,"tavg":true,"prec":false},"norm":-1.0,"dev":4.6}],"dnorm":{"tmin":[-1.8,-2.0,-2.1,-2.3,-2.4,-2.6,-2.7,-2.9,-3.0,-3.2,-3.3,-3.5,-3.6,-3.8,-3.9,-4.0,-4.2,-4.3,-4.5,-4.6,-4.8,-4.9,-5.1,-5.2,-5.4,-5.5,-5.7,-5.8,-6.0,-6.1],"tavg":[4.1,3.9,3.7,3.5,3.3,3.1,2.9,2.7,2.5,2.3,2.2,2.0,1.8,1.6,1.4,1.2,1.1,0.9,0.8,0.6,0.5,0.3,0.1,-0.0,-0.2,-0.3,-0.5,-0.7,-0.8,-1.0],"tmax":[11.0,10.8,10.6,10.3,10.1,9.9,9.6,9.4,9.2,8.9,8.7,8.5,8.3,8.0,7.8,7.6,7.4,7.2,7.1,6.9,6.7,6.5,6.3,6.1,6.0,5.8,5.6,5.4,5.2,5.0]},"complete":true,"n_avg":27,"tavg":3.3,"norm_part":1.3,"dev":2.0,"prec":9.0,"n_prec":28,"low":{"v":-6.1,"d":[17]},"high":{"v":15.6,"d":[8]},"norm":{"t6190":0.6,"t9120":1.4,"n9120_obs":6,"r6190":24,"nr":30,"tmax9120":7.8,"tmin9120":-3.9,"tmax6190":7.0,"tmin6190":-4.7,"amp_n":69,"recon_se":0.91,"recon_n":47},"counts":true,"series":[[1879,-0.8,"obs"],[1880,0.5,"obs"],[1881,-1.0,"obs"],[1882,-1.3,"obs"],[1883,-1.4,"obs"],[1884,-3.5,"obs"],[1885,1.0,"obs"],[1886,-1.6,"obs"],[1887,1.0,"obs"],[1888,1.5,"obs"],[1889,-1.6,"obs"],[1890,1.6,"obs"],[1891,0.6,"obs"],[1892,-0.9,"obs"],[1893,-0.1,"obs"],[1894,-0.3,"obs"],[1895,0.6,"obs"],[1896,0.7,"obs"],[1897,0.2,"obs"],[1898,-1.6,"obs"],[1899,-0.9,"obs"],[1900,1.8,"obs"],[1901,1.1,"obs"],[1902,-0.2,"obs"],[1903,-0.7,"obs"],[1904,-0.2,"obs"],[1905,1.6,"obs"],[1906,-0.2,"obs"],[1907,-0.2,"obs"],[1908,-0.1,"obs"],[1909,1.8,"obs"],[1910,0.6,"obs"],[1911,-1.4,"obs"],[1912,0.8,"obs"],[1913,-1.3,"obs"],[1914,1.7,"obs"],[1915,2.7,"obs"],[1916,-4.5,"obs"],[1917,0.0,"obs"],[1918,-3.6,"obs"],[1919,0.5,"obs"],[1920,-1.0,"obs"],[1921,0.3,"obs"],[1922,1.4,"obs"],[1923,1.8,"obs"],[1924,1.0,"obs"],[1925,-0.3,"obs"],[1926,-2.5,"obs"],[1927,-0.4,"obs"],[1928,0.1,"obs"],[1929,-1.5,"obs"],[1930,1.0,"obs"],[1931,-0.4,"obs"],[1932,-0.9,"obs"],[1933,0.0,"obs"],[1934,-3.2,"obs"],[1935,-2.6,"obs"],[1936,0.6,"obs"],[1937,-5.8,"obs"],[1938,-1.1,"obs"],[1939,-0.9,"obs"],[1940,-1.3,"obs"],[1941,0.2,"obs"],[1942,0.7,"obs"],[1943,-2.0,"obs"],[1944,-1.6,"obs"],[1945,1.3,"obs"],[1946,-2.3,"obs"],[1947,2.2,"obs"],[1948,-0.7,"obs"],[1949,-3.3,"obs"],[1950,-2.8,"obs"],[1951,-0.3,"obs"],[1952,-2.2,"obs"],[1953,-3.0,"obs"],[1954,-0.1,"obs"],[1955,-0.7,"obs"],[1956,1.5,"obs"],[1957,-0.5,"obs"],[1958,-0.7,"obs"],[1959,-0.7,"obs"],[1960,-1.2,"obs"],[1961,-0.9,"obs"],[1962,-2.5,"obs"],[1963,0.8,"obs"],[1964,0.0,"obs"],[1965,0.8,"obs"],[1966,-2.1,"obs"],[1967,-1.2,"obs"],[1968,0.6,"obs"],[1969,1.0,"obs"],[1970,1.7,"obs"],[1971,1.3,"obs"],[1972,1.3,"obs"],[1973,1.8,"obs"],[1974,-0.4,"obs"],[1975,-1.9,"obs"],[1976,-2.1,"obs"],[1977,2.5,"obs"],[1978,-0.4,"obs"],[1979,0.5,"obs"],[1980,3.9,"obs"],[1981,-0.1,"obs"],[1982,1.2,"obs"],[1983,6.3,"obs"],[1984,0.7,"obs"],[1985,-1.2,"obs"],[1986,1.4,"obs"],[1987,0.1,"obs"],[1988,2.5,"obs"],[1989,-0.8,"obs"],[1990,2.0,"obs"],[1991,1.3,"obs"],[1992,1.4,"obs"],[1993,1.1,"obs"],[1994,3.5,"obs"],[1995,2.0,"obs"],[1996,0.3,"obs"],[1997,-1.3,"est"],[1998,2.7,"est"],[1999,1.4,"est"],[2000,-0.2,"est"],[2001,1.4,"est"],[2002,3.0,"est"],[2003,0.5,"est"],[2004,3.8,"est"],[2005,1.5,"est"],[2006,3.2,"est"],[2007,3.2,"est"],[2008,1.5,"est"],[2009,0.4,"est"],[2010,2.7,"est"],[2011,1.8,"est"],[2012,0.5,"est"],[2013,0.0,"est"],[2014,0.1,"est"],[2015,2.1,"est"],[2016,0.4,"est"],[2017,2.0,"est"],[2018,-0.6,"est"],[2019,1.6,"est"],[2020,0.1,"est"],[2021,-0.3,"est"],[2023,3.1,"est"],[2024,2.1,"est"],[2025,2.0,"est"],[2026,3.3,"mon"]],"rseries":[[1881,57.0],[1882,16.0],[1883,7.0],[1884,6.0],[1885,9.0],[1886,25.0],[1887,14.0],[1888,25.0],[1889,16.0],[1891,27.0],[1892,11.0],[1893,9.0],[1894,29.0],[1895,17.0],[1896,8.0],[1901,32.0],[1902,23.0],[1903,9.0],[1904,4.0],[1905,24.0],[1906,16.0],[1907,38.0],[1908,13.0],[1909,25.0],[1910,5.0],[1911,23.0],[1912,24.0],[1913,68.0],[1914,17.0],[1915,10.0],[1916,16.0],[1917,18.0],[1920,52.0],[1921,16.0],[1922,1.0],[1923,8.0],[1924,15.0],[1925,31.0],[1926,27.0],[1927,52.0],[1928,39.0],[1929,11.0],[1930,2.0],[1931,11.0],[1932,19.0],[1933,18.0],[1934,16.0],[1935,14.0],[1936,3.0],[1937,22.0],[1938,10.0],[1939,40.0],[1940,12.0],[1941,51.0],[1942,21.0],[1943,27.0],[1944,27.0],[1945,19.0],[1946,27.0],[1947,43.0],[1948,5.0],[1949,25.0],[1950,24.0],[1951,36.0],[1952,13.0],[1953,25.0],[1954,9.0],[1955,34.0],[1956,14.0],[1957,19.0],[1958,19.0],[1959,68.0],[1960,37.0],[1961,6.0],[1962,42.0],[1963,37.0],[1964,4.0],[1965,57.0],[1966,18.0],[1967,21.0],[1968,16.0],[1969,14.0],[1970,11.0],[1971,32.0],[1972,25.0],[1973,13.0],[1974,25.0],[1975,15.0],[1976,16.0],[1977,31.0],[1978,18.0],[1979,6.0],[1980,49.0],[1981,14.0],[1982,40.0],[1983,24.0],[1984,39.0],[1985,33.0],[1986,38.0],[1987,21.0],[1988,28.0],[1989,19.0],[1990,11.0],[2026,9.0]],"rec":{"warm":[1983,6.3,"obs"],"cold":[1937,-5.8,"obs"],"wet":[1913,68.0],"dry":[1922,1.0],"rmax":[1965,36.0],"t_years":[1879,2026,119],"r_years":[1881,2026,104],"warm_est":[2004,3.8,"est"],"cold_est":[1997,-1.3,"est"]},"rank":{"warmer_obs":3,"n_obs":118,"warmer_all":4,"n_all":146},"absx":{"hi":[17.2,"1994-11-19"],"lo":[-16.0,"1979-11-20"],"years":24},"drec":[{"hi":[13.7,1986],"lo":[-4.0,1992],"n":9},{"hi":[14.0,1978],"lo":[-2.8,1994],"n":6},{"hi":[14.4,1991],"lo":[-3.0,1981],"n":7},{"hi":[13.2,2026],"lo":[-5.5,1989],"n":11},{"hi":[16.0,1986],"lo":[-2.0,1978],"n":7},{"hi":[14.2,2026],"lo":[-6.0,1989],"n":8},{"hi":[15.1,2026],"lo":[-6.4,1983],"n":8},{"hi":[15.6,2026],"lo":[-7.5,1992],"n":12},{"hi":[14.2,2026],"lo":[-5.5,1992],"n":8},{"hi":[15.4,2026],"lo":[-5.0,1976],"n":8},{"hi":[13.0,1995],"lo":[-4.0,1991],"n":10},{"hi":[13.1,1992],"lo":[-11.0,1981],"n":8},{"hi":[12.5,1990],"lo":[-9.0,1981],"n":6},{"hi":[13.1,1992],"lo":[-7.0,1981],"n":10},{"hi":[14.0,1980],"lo":[-12.0,1976],"n":9},{"hi":[9.2,1994],"lo":[-13.0,1976],"n":8},{"hi":[8.9,1992],"lo":[-10.0,1995],"n":6},{"hi":[11.0,1994],"lo":[-10.0,1976],"n":6},{"hi":[17.2,1994],"lo":[-4.6,1995],"n":7},{"hi":[10.3,2026],"lo":[-16.0,1979],"n":7},{"hi":[9.5,2026],"lo":[-9.0,1981],"n":8},{"hi":[10.8,2026],"lo":[-9.0,1976],"n":10},{"hi":[10.0,2026],"lo":[-9.0,1978],"n":9},{"hi":[10.4,2026],"lo":[-10.5,1993],"n":10},{"hi":[11.2,2026],"lo":[-8.0,1995],"n":8},{"hi":[12.9,2026],"lo":[-4.3,1983],"n":12},{"hi":[9.8,2026],"lo":[-8.5,1983],"n":10},{"hi":[9.4,2026],"lo":[-10.0,1978],"n":13},{"hi":[9.0,2026],"lo":[-10.2,1990],"n":11},{"hi":[7.8,2026],"lo":[-12.0,1978],"n":14}],"drec_prev":[{"hi":[13.7,1986],"lo":[-4.0,1992],"n":8},{"hi":[14.0,1978],"lo":[-2.8,1994],"n":5},{"hi":[14.4,1991],"lo":[-3.0,1981],"n":6},{"hi":[13.0,1994],"lo":[-5.5,1989],"n":10},{"hi":[16.0,1986],"lo":[-2.0,1978],"n":6},{"hi":[12.2,1986],"lo":[-6.0,1989],"n":7},{"hi":[10.7,1990],"lo":[-6.4,1983],"n":7},{"hi":[12.6,1995],"lo":[-7.5,1992],"n":11},{"hi":[12.5,1995],"lo":[-5.5,1992],"n":7},{"hi":[12.1,1986],"lo":[-5.0,1976],"n":7},{"hi":[13.0,1995],"lo":[-4.0,1991],"n":9},{"hi":[13.1,1992],"lo":[-11.0,1981],"n":7},{"hi":[12.5,1990],"lo":[-9.0,1981],"n":5},{"hi":[13.1,1992],"lo":[-7.0,1981],"n":9},{"hi":[14.0,1980],"lo":[-12.0,1976],"n":8},{"hi":[9.2,1994],"lo":[-13.0,1976],"n":7},{"hi":[8.9,1992],"lo":[-10.0,1995],"n":5},{"hi":[11.0,1994],"lo":[-10.0,1976],"n":5},{"hi":[17.2,1994],"lo":[-4.6,1995],"n":6},{"hi":[9.3,1994],"lo":[-16.0,1979],"n":6},{"hi":[8.4,1995],"lo":[-9.0,1981],"n":7},{"hi":[7.5,1992],"lo":[-9.0,1976],"n":9},{"hi":[9.0,1994],"lo":[-9.0,1978],"n":8},{"hi":[9.8,1994],"lo":[-10.5,1993],"n":9},{"hi":[8.3,1994],"lo":[-8.0,1995],"n":7},{"hi":[6.7,1991],"lo":[-4.3,1983],"n":11},{"hi":[6.7,1994],"lo":[-8.5,1983],"n":9},{"hi":[7.0,1979],"lo":[-10.0,1978],"n":12},{"hi":[7.2,1994],"lo":[-10.2,1990],"n":10},{"hi":[7.2,1994],"lo":[-12.0,1978],"n":13}]}]};</script>
+<script>
+(function () {
+  "use strict";
+  const MN = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
+  const MG = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+  const MP = ["январе","феврале","марте","апреле","мае","июне","июле","августе","сентябре","октябре","ноябре","декабре"];
+  const MPL = ["январи","феврали","марты","апрели","маи","июни","июли","августы","сентябри","октябри","ноябри","декабри"];
+  const MGP = ["январей","февралей","мартов","апрелей","маев","июней","июлей","августов","сентябрей","октябрей","ноябрей","декабрей"];
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const $ = id => document.getElementById(id);
+  const fmt = (v, d = 1) => v == null ? "—" : (Math.round(v * 10 ** d) / 10 ** d).toFixed(d).replace("-", "−");
+  const sgn = (v, d = 1) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, d);
+  const el = (tag, attrs, text) => { const e = document.createElement(tag); if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  const NS = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const key = M => M.y + "-" + String(M.m).padStart(2, "0");
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const pillClass = v => v == null || Math.abs(v) < 0.05 ? "zero" : v > 0 ? "hot" : "cold";
+  const dayList = arr => arr.join(" и ");
+
+  function devBg(v) {
+    if (v == null) return "";
+    const a = Math.min(Math.abs(v) / 8, 1) * 55 + 6;
+    return "color-mix(in srgb, var(" + (v > 0 ? "--hot" : "--cold") + ") " + a.toFixed(0) + "%, transparent)";
+  }
+
+  if (!DATA || !DATA.months || !DATA.months.length) { $("lead").textContent = "Данные пока не загружены."; return; }
+  const months = DATA.months;
+
+  function defaultMonth() {
+    const last = months[months.length - 1];
+    if (months.length > 1 && last.days.filter(d => d.tavg != null).length < 3) return months[months.length - 2];
+    return last;
+  }
+
+  function current() {
+    const h = location.hash.replace("#", "");
+    return months.find(M => key(M) === h) || defaultMonth();
+  }
+
+  function render() {
+    const M = current();
+    const m = M.m - 1;
+    document.title = "Монитор погоды Каракола";
+    $("title").textContent = "Погода в Караколе — " + MN[m] + " " + M.y;
+    $("updated").textContent = "Обновлено " + DATA.generated.replace(/(\d+)-(\d+)-(\d+)/, "$3.$2.$1") + " (Бишкек). Последние сутки с данными: " + DATA.last_day.split("-").reverse().join(".") + ".";
+
+    const nav = $("months"); nav.replaceChildren();
+    months.forEach(X => {
+      const a = el("a", { href: "#" + key(X) }, cap(MN[X.m - 1]) + " " + X.y);
+      if (X === M) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    });
+
+    renderTiles(M); renderChart(M); renderTable(M); renderHist(M); renderRecords(M); renderDaily(M); renderNotes(M);
+  }
+
+  function tile(label, big, sub, pill) {
+    const t = el("div", { class: "tile" });
+    t.append(el("div", { class: "lab" }, label));
+    const b = el("div", { class: "big" }, big); t.append(b);
+    const s = el("div", { class: "sub" });
+    if (pill) { const p = el("span", { class: "pill " + pill[1] }, pill[0]); s.append(p, document.createTextNode(" ")); }
+    if (sub) s.append(document.createTextNode(sub));
+    t.append(s);
+    return t;
+  }
+
+  function renderTiles(M) {
+    const m = M.m - 1, N = M.norm;
+    const box = $("tiles"); box.replaceChildren();
+    const nd = M.days.length;
+    box.append(tile("Средняя температура", M.tavg == null ? "—" : fmt(M.tavg) + "°",
+      "норма " + fmt(M.norm_part) + "°", [sgn(M.dev) + "°", pillClass(M.dev)]));
+    const pct = M.prec != null ? Math.round(M.prec / N.r6190 * 100) : null;
+    box.append(tile("Осадки", M.prec == null ? "—" : fmt(M.prec, 0) + " мм",
+      "норма " + N.r6190 + " мм за месяц", pct == null ? null : [pct + "%", pct >= 100 ? "cold" : "zero"]));
+    box.append(tile("Самый тёплый день", M.high ? fmt(M.high.v) + "°" : "—", M.high ? dayList(M.high.d) + " " + MG[m] : ""));
+    box.append(tile("Самый холодный день", M.low ? fmt(M.low.v) + "°" : "—", M.low ? dayList(M.low.d) + " " + MG[m] : ""));
+
+    const lead = $("lead"); lead.replaceChildren();
+    const parts = [];
+    const total = new Date(M.y, M.m, 0).getDate();
+    const partial = !M.complete ? " (за " + nd + " " + plural(nd, "день", "дня", "дней") + " из " + total + ")" : "";
+    if (M.tavg != null) {
+      parts.push("Норма среднемесячной температуры " + MG[m] + ": " + fmt(N.t9120) + "°. Фактическая температура месяца" + partial + ": " + fmt(M.tavg) + "°, отклонение от нормы " + sgn(M.dev) + "°.");
+    }
+    if (M.prec != null) parts.push("Выпало осадков " + fmt(M.prec, 0) + " мм — " + pct + "% месячной нормы (" + N.r6190 + " мм).");
+    if (M.rank && M.tavg != null) {
+      const r = M.rank.warmer_obs + 1, rc = M.rank.n_obs - M.rank.warmer_obs + 1;
+      const word = M.complete ? "" : "пока ";
+      if (M.dev >= 0) parts.push("Среди " + (M.rank.n_obs + 1) + " " + MGP[m] + " с наблюдениями на станции это " + word + r + "-й по теплу" + (r === 1 ? " — рекорд" : "") + "; с учётом оценок за 1998–2025 гг. — " + (M.rank.warmer_all + 1) + "-й из " + (M.rank.n_all + 1) + ".");
+      else parts.push("Среди " + (M.rank.n_obs + 1) + " " + MGP[m] + " с наблюдениями на станции это " + word + rc + "-й по холоду.");
+    }
+    lead.textContent = parts.join(" ");
+  }
+
+  function plural(n, a, b, c) { const n10 = n % 10, n100 = n % 100; if (n10 === 1 && n100 !== 11) return a; if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return b; return c; }
+
+  // ---------- главный график ----------
+  function renderChart(M) {
+    const m = M.m - 1;
+    $("chartTitle").textContent = "График хода температуры воздуха, " + MN[m] + " " + M.y;
+    const box = $("chartBox"); box.replaceChildren();
+    const total = new Date(M.y, M.m, 0).getDate();
+    const W = 760, H = 380, PH = 70, L = 40, R = 12, T = 12, gap = 26;
+    const plotH = H - T - gap - PH - 22;
+    const vals = [];
+    M.days.forEach(d => { ["tmin","tavg","tmax"].forEach(k => { if (d[k] != null) vals.push(d[k]); }); });
+    M.drec.forEach(r => { if (r.hi) vals.push(r.hi[0]); if (r.lo) vals.push(r.lo[0]); });
+    ["tmin","tmax"].forEach(k => M.dnorm[k].forEach(v => vals.push(v)));
+    let lo = Math.floor((Math.min(...vals) - 1) / 5) * 5, hi = Math.ceil((Math.max(...vals) + 1) / 5) * 5;
+    const x = d => L + (d - 1) * (W - L - R) / (total - 1);
+    const y = v => T + (hi - v) * plotH / (hi - lo);
+    const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Ход температуры по дням" });
+    const ax = sv("g", { class: "axis" });
+    for (let v = lo; v <= hi; v += 5) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? css("--muted") : css("--grid"), "stroke-width": v === 0 ? 1 : 1 }));
+      const t = sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }); t.textContent = (v > 0 ? "+" : "") + String(v).replace("-", "−"); ax.append(t);
+    }
+    // осадки
+    const pTop = T + plotH + gap, pBase = pTop + PH;
+    const pmax = Math.max(5, ...M.days.map(d => d.prec || 0));
+    const pStep = pmax > 20 ? 10 : 5;
+    const pHi = Math.ceil(pmax / pStep) * pStep;
+    const py = v => pBase - v * PH / pHi;
+    for (let v = 0; v <= pHi; v += pStep) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: py(v), y2: py(v), stroke: css("--grid") }));
+      const t = sv("text", { x: L - 6, y: py(v) + 4, "text-anchor": "end" }); t.textContent = v; ax.append(t);
+    }
+    for (let d = 1; d <= total; d++) {
+      if (d === 1 || d % 5 === 0 || d === total) {
+        const t = sv("text", { x: x(d), y: pBase + 16, "text-anchor": "middle" }); t.textContent = d; ax.append(t);
+      }
+    }
+    const tl = sv("text", { x: L, y: pTop - 6 }); tl.textContent = "осадки, мм"; ax.append(tl);
+    svg.append(ax);
+    const bw = Math.max(4, (W - L - R) / total * 0.55);
+    M.days.forEach(d => { if (d.prec) svg.append(sv("rect", { x: x(d.d) - bw / 2, y: py(d.prec), width: bw, height: pBase - py(d.prec), fill: css("--accent"), rx: 1.5 })); });
+
+    const path = (pts, color, w, dash) => {
+      let dstr = "", pen = false;
+      pts.forEach(p => { if (p == null) { pen = false; return; } dstr += (pen ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); pen = true; });
+      const a = { d: dstr, fill: "none", stroke: color, "stroke-width": w, "stroke-linejoin": "round", "stroke-linecap": "round" };
+      if (dash) a["stroke-dasharray"] = dash;
+      svg.append(sv("path", a));
+    };
+    const ncol = { tmin: css("--cold"), tavg: css("--mid"), tmax: css("--hot") };
+    ["tmin","tavg","tmax"].forEach(k => path(M.dnorm[k].map((v, i) => [x(i + 1), y(v)]), ncol[k], 1, null));
+    M.drec.forEach((r, i) => {
+      if (r.hi) svg.append(sv("circle", { cx: x(i + 1), cy: y(r.hi[0]), r: 3, fill: css("--hot") }));
+      if (r.lo) svg.append(sv("circle", { cx: x(i + 1), cy: y(r.lo[0]), r: 3, fill: css("--cold") }));
+    });
+    ["tmin","tavg","tmax"].forEach(k => {
+      const pts = []; let prev = 0;
+      M.days.forEach(d => { if (d.d !== prev + 1) pts.push(null); prev = d.d; pts.push(d[k] == null ? null : [x(d.d), y(d[k])]); });
+      path(pts, ncol[k], 2.4, null);
+      M.days.forEach(d => { if (d[k] != null && d.est[k]) svg.append(sv("circle", { cx: x(d.d), cy: y(d[k]), r: 2.6, fill: css("--surface"), stroke: ncol[k], "stroke-width": 1.5 })); });
+    });
+    const guide = sv("line", { y1: T, y2: pBase, stroke: css("--muted"), "stroke-dasharray": "3 3", visibility: "hidden" });
+    svg.append(guide);
+    const hit = sv("rect", { x: L - 8, y: 0, width: W - L - R + 16, height: H, fill: "transparent" });
+    svg.append(hit);
+    box.append(svg);
+    const tip = el("div", { class: "tip", hidden: "" }); box.append(tip);
+    const move = ev => {
+      const r = svg.getBoundingClientRect();
+      const px = (ev.clientX - r.left) * W / r.width;
+      const d = Math.max(1, Math.min(total, Math.round((px - L) / ((W - L - R) / (total - 1)) + 1)));
+      const D = M.days.find(z => z.d === d); const rec = M.drec[d - 1];
+      guide.setAttribute("x1", x(d)); guide.setAttribute("x2", x(d)); guide.setAttribute("visibility", "visible");
+      tip.replaceChildren();
+      const line = s => { tip.append(document.createTextNode(s)); tip.append(el("br")); };
+      line(d + " " + MG[M.m - 1]);
+      if (D) { line("макс " + fmt(D.tmax) + "°, ср " + fmt(D.tavg) + "°, мин " + fmt(D.tmin) + "°"); line("отклонение " + sgn(D.dev) + "°, осадки " + (D.prec == null ? "—" : fmt(D.prec) + " мм")); }
+      else line("нет данных");
+      line("норма: " + fmt(M.dnorm.tmax[d - 1]) + " / " + fmt(M.dnorm.tavg[d - 1]) + " / " + fmt(M.dnorm.tmin[d - 1]) + "°");
+      if (rec.hi || rec.lo) tip.append(document.createTextNode("рекорды: " + (rec.hi ? fmt(rec.hi[0]) + "° (" + rec.hi[1] + ")" : "—") + " / " + (rec.lo ? fmt(rec.lo[0]) + "° (" + rec.lo[1] + ")" : "—")));
+      tip.hidden = false;
+      const bx = box.getBoundingClientRect();
+      const left = Math.max(110, Math.min(bx.width - 110, x(d) * r.width / W));
+      tip.style.left = left + "px"; tip.style.top = ((y(D && D.tmax != null ? D.tmax : M.dnorm.tmax[d - 1])) * r.height / H) + "px";
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; guide.setAttribute("visibility", "hidden"); });
+  }
+
+  // ---------- таблица по суткам ----------
+  function renderTable(M) {
+    const tb = $("days"); tb.replaceChildren();
+    const hasSnow = M.days.some(d => d.snow != null);
+    const thead = el("thead"); const hr = el("tr");
+    ["Дата", "Минимум, °C", "Средняя, °C", "Максимум, °C", "Отклонение от нормы", "Осадки, мм"].concat(hasSnow ? ["Снег, см"] : []).forEach(h => hr.append(el("th", null, h)));
+    thead.append(hr); tb.append(thead);
+    const body = el("tbody");
+    const total = new Date(M.y, M.m, 0).getDate();
+    for (let i = 1; i <= total; i++) {
+      const D = M.days.find(z => z.d === i);
+      if (!D) continue;
+      const tr = el("tr");
+      const wd = new Date(M.y, M.m - 1, i).getDay();
+      if (wd === 0 || wd === 6) tr.className = "wknd";
+      tr.append(el("td", null, i + " " + MG[M.m - 1].slice(0, 3) + "."));
+      const cell = (k) => {
+        const td = el("td", { class: k + (D[k] == null ? " na" : D.est[k] ? " est" : "") }, fmt(D[k]));
+        return td;
+      };
+      tr.append(cell("tmin"), cell("tavg"), cell("tmax"));
+      const dv = el("td", { class: "dev" }); const sp = el("span", null, sgn(D.dev)); if (D.dev != null) sp.style.background = devBg(D.dev); dv.append(sp); tr.append(dv);
+      tr.append(el("td", { class: D.prec == null ? "na" : D.est.prec ? "est" : "" }, D.prec == null ? "—" : fmt(D.prec)));
+      if (hasSnow) tr.append(el("td", { class: D.snow == null ? "na" : "" }, D.snow == null ? "" : String(D.snow)));
+      body.append(tr);
+    }
+    tb.append(body);
+    const tf = el("tfoot"); const fr = el("tr");
+    const mins = M.days.filter(d => d.tmin != null), maxs = M.days.filter(d => d.tmax != null);
+    const avg = (a, k) => a.length ? a.reduce((s, d) => s + d[k], 0) / a.length : null;
+    fr.append(el("td", null, "Месяц"), el("td", { class: "tmin" }, fmt(avg(mins, "tmin"))), el("td", { class: "tavg" }, fmt(M.tavg)), el("td", { class: "tmax" }, fmt(avg(maxs, "tmax"))));
+    const dv = el("td", { class: "dev" }); const sp = el("span", null, sgn(M.dev)); sp.style.background = devBg(M.dev); dv.append(sp); fr.append(dv);
+    fr.append(el("td", null, M.prec == null ? "—" : fmt(M.prec)));
+    if (hasSnow) fr.append(el("td"));
+    tf.append(fr); tb.append(tf);
+  }
+
+  // ---------- история месяца ----------
+  function renderHist(M) {
+    const m = M.m - 1;
+    const S = M.series;
+    $("histTitle").textContent = "Средняя температура: все " + MPL[m] + " с " + S[0][0] + " года";
+    const box = $("histBox"); box.replaceChildren();
+    const W = 760, H = 260, L = 40, R = 12, T = 12, B = 26;
+    const y0 = S[0][0], y1 = Math.max(S[S.length - 1][0], M.y);
+    const vs = S.map(s => s[1]).concat([M.norm.t9120, M.norm.t6190]);
+    const lo = Math.floor(Math.min(...vs) - 0.5), hi = Math.ceil(Math.max(...vs) + 0.5);
+    const step = hi - lo > 10 ? 2 : 1;
+    const x = yr => L + (yr - y0) * (W - L - R) / (y1 - y0);
+    const y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+    const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Средняя температура месяца по годам" });
+    const ax = sv("g", { class: "axis" });
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      ax.append(sv("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css("--grid") }));
+      const t = sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }); t.textContent = (v > 0 ? "+" : "") + String(v).replace("-", "−"); ax.append(t);
+    }
+    for (let yr = Math.ceil(y0 / 20) * 20; yr <= y1; yr += 20) { const t = sv("text", { x: x(yr), y: H - 6, "text-anchor": "middle" }); t.textContent = yr; ax.append(t); }
+    svg.append(ax);
+    svg.append(sv("line", { x1: x(1961), x2: x(1990), y1: y(M.norm.t6190), y2: y(M.norm.t6190), stroke: css("--muted"), "stroke-dasharray": "4 3", "stroke-width": 1.5 }));
+    svg.append(sv("line", { x1: L, x2: W - R, y1: y(M.norm.t9120), y2: y(M.norm.t9120), stroke: css("--mid"), "stroke-width": 1.2 }));
+    S.forEach(s => {
+      const [yr, v, src] = s;
+      let a;
+      if (src === "obs") a = { r: 2.6, fill: css("--ink") };
+      else if (src === "est") a = { r: 2.6, fill: css("--surface"), stroke: css("--muted"), "stroke-width": 1.2 };
+      else a = { r: 5, fill: css("--accent"), stroke: css("--surface"), "stroke-width": 1.5 };
+      const c = sv("circle", Object.assign({ cx: x(yr), cy: y(v) }, a));
+      const t = sv("title", {}); t.textContent = yr + ": " + fmt(v) + "°" + (src === "est" ? " (оценка)" : src === "part" ? " (месяц не завершён)" : "");
+      c.append(t); svg.append(c);
+    });
+    const cur = S.find(s => s[0] === M.y);
+    if (cur) { const t = sv("text", { x: x(cur[0]) - 8, y: y(cur[1]) + 4, "text-anchor": "end", fill: css("--accent"), "font-size": 12, "font-weight": 600 }); t.textContent = M.y + ": " + fmt(cur[1]) + "°"; svg.append(t); }
+    box.append(svg);
+  }
+
+  // ---------- рекорды и нормы ----------
+  function row(parent, label, value) { const d = el("div"); d.append(el("span", null, label)); d.append(el("b", null, value)); parent.append(d); }
+
+  function renderRecords(M) {
+    const m = M.m - 1, R = M.rec, N = M.norm;
+    $("mrecTitle").textContent = "Рекорды " + MG[m];
+    const box = $("mrec"); box.replaceChildren();
+    if (R.warm) row(box, "Самый тёплый " + MN[m], fmt(R.warm[1]) + "° (" + R.warm[0] + ")");
+    if (R.cold) row(box, "Самый холодный " + MN[m], fmt(R.cold[1]) + "° (" + R.cold[0] + ")");
+    if (R.wet) row(box, "Самый влажный " + MN[m], R.wet[1] + " мм (" + R.wet[0] + ")");
+    if (R.dry) row(box, "Самый сухой " + MN[m], R.dry[1] + " мм (" + R.dry[0] + ")");
+    if (R.rmax) row(box, "Наибольшие осадки за сутки", R.rmax[1] + " мм (" + R.rmax[0] + ")");
+    const A = M.absx;
+    if (A && A.hi) row(box, "Абсолютный максимум*", fmt(A.hi[0]) + "° (" + A.hi[1].split("-").reverse().join(".") + ")");
+    if (A && A.lo) row(box, "Абсолютный минимум*", fmt(A.lo[0]) + "° (" + A.lo[1].split("-").reverse().join(".") + ")");
+    if (R.warm_est) row(box, "Самый тёплый в 1998–2025, оценка", "≈ " + fmt(R.warm_est[1]) + "° (" + R.warm_est[0] + ")");
+    const p = el("p", { class: "muted", style: "font-size:.8rem;margin-top:8px" },
+      "Средняя температура: наблюдения станции " + R.t_years[0] + "–1997 и монитор (" + R.t_years[2] + " лет); осадки: " + R.r_years[0] + "–1991 и монитор (" + R.r_years[2] + " лет). * Абсолютные экстремумы — только по имеющимся суточным данным (" + (M.absx ? M.absx.years : 0) + " лет из 1973–1997 и монитор), настоящие рекорды станции могут быть резче. В 1998–2025 гг. станция данных не публиковала.");
+    box.append(p);
+
+    const nb = $("mnorm"); nb.replaceChildren();
+    row(nb, "Средняя температура 1991–2020", fmt(N.t9120) + "°");
+    row(nb, "Средний максимум 1991–2020", fmt(N.tmax9120) + "°");
+    row(nb, "Средний минимум 1991–2020", fmt(N.tmin9120) + "°");
+    row(nb, "Средняя температура 1961–1990", fmt(N.t6190) + "°");
+    row(nb, "Осадки 1961–1990", N.r6190 + " мм");
+    nb.append(el("p", { class: "muted", style: "font-size:.8rem;margin-top:8px" },
+      "Норма 1991–2020: " + N.n9120_obs + " лет наблюдений и " + (30 - N.n9120_obs) + " лет оценки по Кызыл-Суу и Чолпон-Ате (точность оценки отдельного года ±" + fmt(N.recon_se) + "°). Норма 1961–1990 и осадки — только наблюдения станции."));
+  }
+
+  function renderDaily(M) {
+    const m = M.m - 1;
+    const tb = $("drec"); tb.replaceChildren();
+    const hr = el("tr"); ["Дата", "Максимум", "Год", "Минимум", "Год", "Лет в ряду"].forEach(h => hr.append(el("th", null, h)));
+    const th = el("thead"); th.append(hr); tb.append(th);
+    const body = el("tbody");
+    M.drec.forEach((r, i) => {
+      const tr = el("tr");
+      tr.append(el("td", null, (i + 1) + " " + MG[m]));
+      tr.append(el("td", { class: "tmax" }, r.hi ? fmt(r.hi[0]) : "—"), el("td", null, r.hi ? String(r.hi[1]) : ""));
+      tr.append(el("td", { class: "tmin" }, r.lo ? fmt(r.lo[0]) : "—"), el("td", null, r.lo ? String(r.lo[1]) : ""));
+      tr.append(el("td", { class: "na" }, String(r.n)));
+      body.append(tr);
+    });
+    tb.append(body);
+  }
+
+  function renderNotes(M) {
+    const n = $("notes"); n.replaceChildren();
+    const add = (b, t, link) => {
+      const p = el("p"); p.append(el("b", null, b + " "), document.createTextNode(t));
+      if (link) { p.append(document.createTextNode(" ")); const a = el("a", { href: link[1], target: "_blank", rel: "noopener" }, link[0]); p.append(a); p.append(document.createTextNode(".")); }
+      n.append(p);
+    };
+    add("Источник данных.", "Срочные наблюдения метеостанции Каракол (индекс ВМО 36948, высота около 1716 м) из архива погоды сайта «Погода и климат»:", ["архив Каракола", "https://www.pogodaiklimat.ru/weather.php?id=36948"]);
+    add("Как считаются сутки.", "Как в мониторе Бишкека: метеосутки начинаются в 18 ч UTC (полночь по местному времени). Средняя — по восьми срокам с 18 ч предыдущих суток по 15 ч UTC; минимум — по ночному Tmin в 03 ч UTC и срочным значениям; максимум — по дневному Tmax в 15 ч UTC и срочным значениям; осадки — сумма за ночные (03 ч) и дневные (15 ч) 12 часов. Станция передаёт не все сроки: одиночный пропуск заполняется интерполяцией, а если сроков мало, средняя оценивается по минимуму и максимуму — такие значения выделены курсивом.");
+    add("Нормы.", "Сайт сравнивает с нормой 1991–2020 гг., но в 1998–2025 гг. данные Каракола не публиковались. Поэтому норма средней температуры 1991–2020 собрана из наблюдений 1991–1997 гг. и оценок по соседним станциям Кызыл-Суу и Чолпон-Ата (регрессия по годам совместных наблюдений 1950–1997 гг.). Нормы минимума и максимума получены из средней и типичной суточной амплитуды по суточным данным NOAA GSOD. Нормы для каждого дня — линейная интерполяция между серединами месяцев. Норма осадков — средняя станции за 1961–1990 гг.", ["летопись Каракола", "https://www.pogodaiklimat.ru/history/36948.htm"]);
+    add("Рекорды.", "Месячные рекорды — по летописи станции (температура " + DATA.notes.t_obs_years[0] + "–" + DATA.notes.t_obs_years[1] + ", осадки " + DATA.notes.r_obs_years[0] + "–" + DATA.notes.r_obs_years[1] + ") и данным монитора с 2026 г. Суточные рекорды — по неполному суточному ряду NOAA GSOD 1973–1997 (" + DATA.notes.gsod_days + " суток) (взяты только переданные станцией максимумы и минимумы) и данным монитора. В ряду каждого дня обычно всего 3–10 лет, поэтому точки на графике — наблюдённые экстремумы, а не настоящие рекорды; заметную часть дней тёплый месяц легко «перекрывает».", ["NOAA GSOD", "https://www.ncei.noaa.gov/access/search/data-search/global-summary-of-the-day"]);
+  }
+
+  window.addEventListener("hashchange", render);
+  const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  if (mq && mq.addEventListener) mq.addEventListener("change", render);
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  render();
+})();
+</script>
+</body></html>
